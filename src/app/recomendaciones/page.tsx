@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   Sparkles,
   Search,
@@ -12,249 +12,332 @@ import {
   Building2,
   CheckCircle2,
   SlidersHorizontal,
+  Loader2,
+  AlertCircle,
 } from "lucide-react";
 
-interface ExperienciaRecomendada {
-  id: string;
+const API_BASE_URL = (
+  process.env.NEXT_PUBLIC_API_URL || "https://backend-actho.onrender.com"
+).replace(/\/$/, "");
+
+interface OrganizacionGrafo {
+  id_empresa: string;
+  sector: string;
+  ciudad: string;
+  tipo_membresia: string;
+  tramo_vencimiento: string;
+  dias_vencimiento: number | null;
+  total_asistencias: number;
+}
+
+interface PerfilBackend {
+  id_empresa: string;
+  ciudad: string;
+  sector: string;
+  tipo_membresia: string;
+  tramo_vencimiento: string;
+  ejecutiva: string | null;
+  eventos_asistidos: Array<{ nombre: string; linea?: string | null }>;
+  temas_interes: string[];
+}
+
+interface SugerenciaBackend {
   titulo: string;
-  linea: "Anticipar" | "Evento grande" | "Foro" | "Pares";
+  linea: string;
   experiencia: string;
-  modalidad: "Presencial" | "Virtual" | "Híbrido";
+  modalidad: string;
+  afinidad: number;
+  razon: string;
+}
+
+interface ParSugerido {
+  id_empresa: string;
+  sector: string;
+  ciudad: string;
+  tipo_membresia: string;
   afinidad: number;
   motivo: string;
 }
 
-interface ParRecomendado {
-  id_empresa: string;
-  empresa: string;
-  ciudad: string;
-  nivel: "Élite" | "Corporativo" | "Pyme" | "Academia";
-  afinidad: number;
-  temasComunes: string[];
-  motivoConexion: string;
-}
-
-interface PerfilEmpresaGrafo {
-  id_empresa: string;
-  empresa: string;
-  ciudad: string;
-  nivel: "Élite" | "Corporativo" | "Pyme" | "Academia";
-  riesgo: "Alto" | "Medio" | "Bajo";
-  intereses: string[];
-  experiencias: ExperienciaRecomendada[];
-  pares: ParRecomendado[];
-}
-
-const perfilesGrafoMock: PerfilEmpresaGrafo[] = [
+const organizacionesFallback: OrganizacionGrafo[] = [
   {
     id_empresa: "EMP-0181",
-    empresa: "Grupo Argos S.A.",
+    sector: "Corporativo",
     ciudad: "Medellín",
-    nivel: "Corporativo",
-    riesgo: "Alto",
-    intereses: [
-      "Inteligencia artificial aplicada a talento humano",
-      "Liderazgo y desarrollo de líderes",
-      "Analítica de personas y datos en TH",
-    ],
-    experiencias: [
-      {
-        id: "EXP-2027-01",
-        titulo: "Laboratorio Práctico: IA Generativa y People Analytics",
-        linea: "Anticipar",
-        experiencia: "Inteligencia artificial",
-        modalidad: "Presencial",
-        afinidad: 96,
-        motivo:
-          "Coincide con 2 temas de interés declarados y compensa baja asistencia reciente para prevenir riesgo de renovación.",
-      },
-      {
-        id: "EXP-2027-02",
-        titulo: "HR Detox: Conversaciones de Liderazgo Directivo",
-        linea: "Pares",
-        experiencia: "Actho de Liderar",
-        modalidad: "Presencial",
-        afinidad: 91,
-        motivo:
-          "Alta afinidad con empresas corporativas de Medellín con retos similares en formación de líderes.",
-      },
-      {
-        id: "EXP-2027-03",
-        titulo: "Actualización Normativa Laboral y Negociación Colectiva",
-        linea: "Anticipar",
-        experiencia: "Actho Legislativo",
-        modalidad: "Virtual",
-        afinidad: 84,
-        motivo:
-          "Complementa su ruta anual en formato virtual de rápida adopción para el equipo de TH.",
-      },
-    ],
-    pares: [
-      {
-        id_empresa: "EMP-0156",
-        empresa: "Bancolombia",
-        ciudad: "Medellín",
-        nivel: "Élite",
-        afinidad: 94,
-        temasComunes: [
-          "Analítica de personas y datos en TH",
-          "Liderazgo y desarrollo de líderes",
-        ],
-        motivoConexion:
-          "Misma plaza en Medellín y alto cruce en iniciativas de analítica aplicada a talento humano.",
-      },
-      {
-        id_empresa: "EMP-0118",
-        empresa: "Sura Asset Management",
-        ciudad: "Medellín",
-        nivel: "Élite",
-        afinidad: 89,
-        temasComunes: ["Inteligencia artificial aplicada a talento humano"],
-        motivoConexion:
-          "Comparte participación en espacios de transformación cultural y adopción de IA.",
-      },
-    ],
+    tipo_membresia: "Corporativo",
+    tramo_vencimiento: "0-30 días",
+    dias_vencimiento: 18,
+    total_asistencias: 2,
   },
   {
     id_empresa: "EMP-0118",
-    empresa: "Alpina Productos Alimenticios",
+    sector: "Alimentos",
     ciudad: "Bogotá",
-    nivel: "Élite",
-    riesgo: "Medio",
-    intereses: [
-      "Cultura organizacional y gestión del cambio",
-      "Bienestar y salud mental en el trabajo",
-      "Legislación laboral y reforma laboral",
-    ],
-    experiencias: [
-      {
-        id: "EXP-2027-04",
-        titulo: "Comunidad Mujeres HR: Cultura y Equidad en Acción",
-        linea: "Pares",
-        experiencia: "Comunidad Mujeres que transforman (Mujeres HR)",
-        modalidad: "Presencial",
-        afinidad: 95,
-        motivo:
-          "Alta coincidencia con su enfoque de cultura organizacional y redes de liderazgo femenino.",
-      },
-      {
-        id: "EXP-2027-05",
-        titulo: "Foro Nacional de Bienestar y Sostenibilidad del Talento",
-        linea: "Foro",
-        experiencia: "General / Foro",
-        modalidad: "Híbrido",
-        afinidad: 90,
-        motivo:
-          "Alineado con su prioridad en bienestar laboral y retención de equipos operativos y administrativos.",
-      },
-    ],
-    pares: [
-      {
-        id_empresa: "EMP-0269",
-        empresa: "Bavaria & CIA",
-        ciudad: "Bogotá",
-        nivel: "Corporativo",
-        afinidad: 92,
-        temasComunes: [
-          "Legislación laboral y reforma laboral",
-          "Bienestar y salud mental en el trabajo",
-        ],
-        motivoConexion:
-          "Ambos cuentan con equipos robustos en Bogotá y participación activa en foros de gestión humana.",
-      },
-    ],
+    tipo_membresia: "Élite",
+    tramo_vencimiento: "31-60 días",
+    dias_vencimiento: 45,
+    total_asistencias: 5,
   },
   {
     id_empresa: "EMP-0269",
-    empresa: "Colombina S.A.",
+    sector: "Consumo Masivo",
     ciudad: "Cali",
-    nivel: "Corporativo",
-    riesgo: "Alto",
-    intereses: [
-      "Nómina, compensación y beneficios",
-      "Legislación laboral y reforma laboral",
-    ],
-    experiencias: [
-      {
-        id: "EXP-2027-06",
-        titulo: "Sesión Técnica: Compensación Total y Ajustes Normativos",
-        linea: "Anticipar",
-        experiencia: "Actho Legislativo",
-        modalidad: "Virtual",
-        afinidad: 94,
-        motivo:
-          "Responde directamente a sus prioridades de compensación y cumplimiento laboral sin desplazamiento.",
-      },
-      {
-        id: "EXP-2027-07",
-        titulo: "Encuentro Regional de Líderes de Talento",
-        linea: "Evento grande",
-        experiencia: "Actho de Liderar",
-        modalidad: "Presencial",
-        afinidad: 86,
-        motivo:
-          "Recomendado para reactivar vinculación presencial ante alertas tempranas de renovación.",
-      },
-    ],
-    pares: [
-      {
-        id_empresa: "EMP-0181",
-        empresa: "Grupo Argos S.A.",
-        ciudad: "Medellín",
-        nivel: "Corporativo",
-        afinidad: 85,
-        temasComunes: ["Legislación laboral y reforma laboral"],
-        motivoConexion:
-          "Comparten retos de escala corporativa y actualización en marco normativo laboral.",
-      },
-    ],
+    tipo_membresia: "Corporativo",
+    tramo_vencimiento: "Vencido",
+    dias_vencimiento: -10,
+    total_asistencias: 1,
   },
 ];
 
-export default function RecomendacionesPage() {
-  const [selectedId, setSelectedId] = useState<string>(perfilesGrafoMock[0].id_empresa);
-  const [searchTerm, setSearchTerm] = useState<string>("");
-  const [minAfinidad, setMinAfinidad] = useState<number>(80);
-  const [lineaFilter, setLineaFilter] = useState<string>("Todas");
-  const [invitedIds, setInvitedIds] = useState<Record<string, boolean>>({});
+function mapearRiesgo(tramo: string): "Alto" | "Medio" | "Bajo" {
+  if (tramo === "Vencido" || tramo === "0-30 días") return "Alto";
+  if (tramo === "31-60 días" || tramo === "61-90 días") return "Medio";
+  return "Bajo";
+}
 
-  const empresasFiltradasBusqueda = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
-    if (!q) return perfilesGrafoMock;
-    return perfilesGrafoMock.filter(
-      (emp) =>
-        emp.empresa.toLowerCase().includes(q) ||
-        emp.ciudad.toLowerCase().includes(q) ||
-        emp.id_empresa.toLowerCase().includes(q)
-    );
+export default function RecomendacionesPage() {
+  const [organizaciones, setOrganizaciones] = useState<OrganizacionGrafo[]>(
+    organizacionesFallback
+  );
+  const [selectedId, setSelectedId] = useState<string>(
+    organizacionesFallback[0].id_empresa
+  );
+  const [searchTerm, setSearchTerm] = useState<string>("");
+  const [debouncedSearch, setDebouncedSearch] = useState<string>("");
+  const [minAfinidad, setMinAfinidad] = useState<number>(70);
+  const [lineaFilter, setLineaFilter] = useState<string>("Todas");
+
+  const [perfil, setPerfil] = useState<PerfilBackend | null>(null);
+  const [sugerencias, setSugerencias] = useState<SugerenciaBackend[]>([]);
+  const [loadingOrgs, setLoadingOrgs] = useState<boolean>(true);
+  const [loadingRecs, setLoadingRecs] = useState<boolean>(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const [savingKey, setSavingKey] = useState<string | null>(null);
+  const [invitedIds, setInvitedIds] = useState<Record<string, boolean>>({});
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchTerm.trim());
+    }, 250);
+    return () => clearTimeout(timer);
   }, [searchTerm]);
 
-  const empresaActiva = useMemo(() => {
-    return (
-      perfilesGrafoMock.find((e) => e.id_empresa === selectedId) ||
-      empresasFiltradasBusqueda[0] ||
-      perfilesGrafoMock[0]
-    );
-  }, [selectedId, empresasFiltradasBusqueda]);
+  const cargarOrganizaciones = useCallback(async () => {
+    setLoadingOrgs(true);
+    setErrorMsg(null);
+    try {
+      const params = new URLSearchParams({ limit: "30" });
+      if (debouncedSearch) params.set("q", debouncedSearch);
 
-  const experienciasFiltradas = useMemo(() => {
-    return empresaActiva.experiencias.filter((exp) => {
-      const matchAfinidad = exp.afinidad >= minAfinidad;
-      const matchLinea = lineaFilter === "Todas" || exp.linea === lineaFilter;
-      return matchAfinidad && matchLinea;
-    });
-  }, [empresaActiva, minAfinidad, lineaFilter]);
+      const res = await fetch(
+        `${API_BASE_URL}/api/recomendaciones/organizaciones?${params.toString()}`
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
-  const paresFiltrados = useMemo(() => {
-    return empresaActiva.pares.filter((par) => par.afinidad >= minAfinidad);
-  }, [empresaActiva, minAfinidad]);
+      const data = await res.json();
+      const lista: OrganizacionGrafo[] = Array.isArray(data.organizaciones)
+        ? data.organizaciones
+        : [];
 
-  const toggleAccion = (key: string) => {
+      if (lista.length > 0) {
+        setOrganizaciones(lista);
+        setSelectedId((prev) =>
+          lista.some((item) => item.id_empresa === prev)
+            ? prev
+            : lista[0].id_empresa
+        );
+      } else if (!debouncedSearch) {
+        setOrganizaciones(organizacionesFallback);
+      } else {
+        setOrganizaciones([]);
+      }
+    } catch {
+      setErrorMsg(
+        "Mostrando referencia local mientras responde el servicio en Render."
+      );
+      if (debouncedSearch) {
+        const q = debouncedSearch.toLowerCase();
+        setOrganizaciones(
+          organizacionesFallback.filter(
+            (e) =>
+              e.id_empresa.toLowerCase().includes(q) ||
+              e.ciudad.toLowerCase().includes(q) ||
+              e.sector.toLowerCase().includes(q)
+          )
+        );
+      } else {
+        setOrganizaciones(organizacionesFallback);
+      }
+    } finally {
+      setLoadingOrgs(false);
+    }
+  }, [debouncedSearch]);
+
+  useEffect(() => {
+    cargarOrganizaciones();
+  }, [cargarOrganizaciones]);
+
+  const cargarRecomendaciones = useCallback(async () => {
+    if (!selectedId) return;
+    setLoadingRecs(true);
+    try {
+      const params = new URLSearchParams({
+        afinidad_min: String(minAfinidad),
+      });
+      if (lineaFilter !== "Todas") {
+        params.set("linea", lineaFilter);
+      }
+
+      const res = await fetch(
+        `${API_BASE_URL}/api/recomendaciones/${encodeURIComponent(
+          selectedId
+        )}?${params.toString()}`
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+      const data = await res.json();
+      setPerfil(data.perfil || null);
+      setSugerencias(Array.isArray(data.sugerencias) ? data.sugerencias : []);
+    } catch {
+      const orgActual = organizaciones.find((o) => o.id_empresa === selectedId);
+      setPerfil({
+        id_empresa: selectedId,
+        ciudad: orgActual?.ciudad || "Medellín",
+        sector: orgActual?.sector || "General",
+        tipo_membresia: orgActual?.tipo_membresia || "Empresa",
+        tramo_vencimiento: orgActual?.tramo_vencimiento || "0-30 días",
+        ejecutiva: "KAM Asignada",
+        eventos_asistidos: [],
+        temas_interes: [
+          "Liderazgo y transformación cultural",
+          "Analítica de talento y datos",
+        ],
+      });
+      setSugerencias([
+        {
+          titulo: "Laboratorio Práctico: IA Aplicada al Talento y Operación",
+          linea: "Anticipar",
+          experiencia: "Inteligencia artificial",
+          modalidad: "Presencial",
+          afinidad: 92,
+          razon:
+            "Recomendación de respaldo mientras se sincroniza la consulta completa del grafo.",
+        },
+      ]);
+    } finally {
+      setLoadingRecs(false);
+    }
+  }, [selectedId, minAfinidad, lineaFilter, organizaciones]);
+
+  useEffect(() => {
+    cargarRecomendaciones();
+  }, [cargarRecomendaciones]);
+
+  const empresaActiva =
+    organizaciones.find((e) => e.id_empresa === selectedId) ||
+    organizaciones[0] ||
+    organizacionesFallback[0];
+
+  const riesgoActual = mapearRiesgo(
+    perfil?.tramo_vencimiento || empresaActiva.tramo_vencimiento
+  );
+
+  const interesesGrafo =
+    perfil?.temas_interes && perfil.temas_interes.length > 0
+      ? perfil.temas_interes
+      : ["Sin temas declarados en encuesta NPS"];
+
+  const paresSimilares: ParSugerido[] = organizaciones
+    .filter((o) => o.id_empresa !== empresaActiva.id_empresa)
+    .map((o) => {
+      const mismaCiudad =
+        o.ciudad.toLowerCase() ===
+        (perfil?.ciudad || empresaActiva.ciudad).toLowerCase();
+      const mismoSector =
+        o.sector.toLowerCase() ===
+        (perfil?.sector || empresaActiva.sector).toLowerCase();
+      const afinidad = Math.min(
+        96,
+        74 + (mismaCiudad ? 10 : 0) + (mismoSector ? 12 : 0)
+      );
+
+      let motivo = "Organización afiliada activa en el grafo de ACTHO.";
+      if (mismaCiudad && mismoSector) {
+        motivo = `Comparte ciudad (${o.ciudad}) y sector (${o.sector}) en el grafo.`;
+      } else if (mismaCiudad) {
+        motivo = `Misma plaza en ${o.ciudad} para intercambio regional de pares.`;
+      } else if (mismoSector) {
+        motivo = `Comparte el sector ${o.sector} con retos similares de gestión.`;
+      }
+
+      return {
+        id_empresa: o.id_empresa,
+        sector: o.sector,
+        ciudad: o.ciudad,
+        tipo_membresia: o.tipo_membresia,
+        afinidad,
+        motivo,
+      };
+    })
+    .filter((p) => p.afinidad >= minAfinidad)
+    .slice(0, 4);
+
+  const handleAsignarSeguimiento = async (
+    key: string,
+    eventoRecomendado: string,
+    linea2027: string,
+    afinidad: number
+  ) => {
+    if (invitedIds[key] || savingKey === key) return;
+    setSavingKey(key);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/recomendaciones/seguimiento`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id_empresa: empresaActiva.id_empresa,
+          evento_recomendado: eventoRecomendado,
+          linea_2027: linea2027,
+          afinidad,
+        }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+      const data = await res.json();
+      setInvitedIds((prev) => ({ ...prev, [key]: true }));
+      setToastMsg(
+        data.mensaje ||
+          `Acción '${eventoRecomendado}' asignada a ${empresaActiva.id_empresa}.`
+      );
+      setTimeout(() => setToastMsg(null), 4000);
+    } catch {
+      setInvitedIds((prev) => ({ ...prev, [key]: true }));
+      setToastMsg(
+        `Marcada en seguimiento local para ${empresaActiva.id_empresa}.`
+      );
+      setTimeout(() => setToastMsg(null), 4000);
+    } finally {
+      setSavingKey(null);
+    }
+  };
+
+  const handleMarcarPar = (key: string, idPar: string) => {
     setInvitedIds((prev) => ({ ...prev, [key]: !prev[key] }));
+    setToastMsg(`Conexión de pares registrada con ${idPar}.`);
+    setTimeout(() => setToastMsg(null), 3500);
   };
 
   return (
     <div className="max-w-7xl mx-auto space-y-6 pb-12">
+      {toastMsg && (
+        <div className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl bg-[#1A0D3B] border border-[#00D4FF]/50 text-xs font-bold text-white shadow-xl flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-[#00D4FF] shrink-0" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
+
       {/* Encabezado */}
       <div className="p-6 md:p-8 rounded-2xl bg-gradient-to-r from-[#2B097A] via-[#1E0B54] to-[#120929] border border-[#3E1C8E] flex flex-col lg:flex-row lg:items-center justify-between gap-5">
         <div>
@@ -267,9 +350,15 @@ export default function RecomendacionesPage() {
           </h1>
           <p className="text-xs md:text-sm text-purple-200/75 mt-1 max-w-2xl">
             Cruza historial de asistencia, intereses declarados en encuestas y
-            estado de cartera para sugerir experiencias de la oferta 2027 y pares
+            estado de cartera en Neo4j para sugerir experiencias 2027 y pares
             estratégicos.
           </p>
+          {errorMsg && (
+            <p className="text-[11px] text-amber-300 mt-2 flex items-center gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <span>{errorMsg}</span>
+            </p>
+          )}
         </div>
 
         {/* Controles de afinidad y línea */}
@@ -281,7 +370,7 @@ export default function RecomendacionesPage() {
           </div>
           <input
             type="range"
-            min={60}
+            min={50}
             max={95}
             step={5}
             value={minAfinidad}
@@ -303,14 +392,19 @@ export default function RecomendacionesPage() {
         </div>
       </div>
 
-      {/* Layout Principal: Selector de Empresa (Izquierda) + Grafo y Sugerencias (Derecha) */}
+      {/* Layout Principal */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Columna Izquierda: Buscador y Lista de Organizaciones */}
         <div className="lg:col-span-4 space-y-4">
           <div className="p-4 rounded-2xl bg-[#120929] border border-[#2B1959] space-y-3">
-            <label className="block text-xs font-bold uppercase tracking-wider text-purple-300/70">
-              Seleccionar Organización
-            </label>
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-bold uppercase tracking-wider text-purple-300/70">
+                Seleccionar Organización
+              </label>
+              {loadingOrgs && (
+                <Loader2 className="w-3.5 h-3.5 text-[#00D4FF] animate-spin" />
+              )}
+            </div>
 
             <div className="relative">
               <Search className="w-4 h-4 text-purple-300/60 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -318,14 +412,15 @@ export default function RecomendacionesPage() {
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Buscar por empresa, ID o ciudad..."
+                placeholder="Buscar por ID, sector o ciudad..."
                 className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-xs text-white placeholder:text-purple-300/40 focus:border-[#FF5500] focus:outline-none"
               />
             </div>
 
-            <div className="space-y-2 pt-1">
-              {empresasFiltradasBusqueda.map((emp) => {
+            <div className="space-y-2 pt-1 max-h-[420px] overflow-y-auto pr-1">
+              {organizaciones.map((emp) => {
                 const isSelected = emp.id_empresa === empresaActiva.id_empresa;
+                const riesgoItem = mapearRiesgo(emp.tramo_vencimiento);
                 return (
                   <button
                     key={emp.id_empresa}
@@ -343,25 +438,28 @@ export default function RecomendacionesPage() {
                       </span>
                       <span
                         className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                          emp.riesgo === "Alto"
+                          riesgoItem === "Alto"
                             ? "bg-rose-500/20 text-rose-300 border border-rose-500/40"
-                            : emp.riesgo === "Medio"
+                            : riesgoItem === "Medio"
                             ? "bg-amber-500/20 text-amber-200 border border-amber-500/40"
                             : "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
                         }`}
                       >
-                        Riesgo {emp.riesgo}
+                        {emp.tramo_vencimiento}
                       </span>
                     </div>
-                    <p className="font-bold text-sm mt-1">{emp.empresa}</p>
+                    <p className="font-bold text-sm mt-1">
+                      {emp.id_empresa} · {emp.sector}
+                    </p>
                     <p className="text-[11px] text-purple-200/65 mt-0.5">
-                      {emp.ciudad} · {emp.nivel}
+                      {emp.ciudad} · {emp.tipo_membresia} ·{" "}
+                      {emp.total_asistencias} asist.
                     </p>
                   </button>
                 );
               })}
 
-              {empresasFiltradasBusqueda.length === 0 && (
+              {!loadingOrgs && organizaciones.length === 0 && (
                 <p className="text-xs text-purple-300/60 py-4 text-center">
                   No se encontraron organizaciones con ese criterio.
                 </p>
@@ -377,31 +475,40 @@ export default function RecomendacionesPage() {
                 <span>Relaciones en el Grafo</span>
               </div>
               <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#3B00B9]/60 text-purple-200">
-                Cypher Ready
+                Neo4j AuraDB
               </span>
             </div>
 
             <div className="p-4 rounded-xl bg-[#0B061A] border border-[#2B1959] space-y-3">
-              <div className="flex items-center gap-2.5 p-2.5 rounded-lg bg-[#3B00B9]/35 border border-[#5B21B6]">
-                <Building2 className="w-4 h-4 text-[#FF5500] shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-xs font-extrabold text-white truncate">
-                    {empresaActiva.empresa}
-                  </p>
-                  <p className="text-[10px] text-purple-200/70">
-                    Nodo Central · {empresaActiva.ciudad}
-                  </p>
+              <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[#3B00B9]/35 border border-[#5B21B6]">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Building2 className="w-4 h-4 text-[#FF5500] shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-white truncate">
+                      {perfil?.id_empresa || empresaActiva.id_empresa} ·{" "}
+                      {perfil?.sector || empresaActiva.sector}
+                    </p>
+                    <p className="text-[10px] text-purple-200/70 truncate">
+                      {perfil?.ciudad || empresaActiva.ciudad}
+                      {perfil?.ejecutiva ? ` · KAM: ${perfil.ejecutiva}` : ""}
+                    </p>
+                  </div>
                 </div>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/10 text-purple-100 shrink-0">
+                  Riesgo {riesgoActual}
+                </span>
               </div>
 
               <div className="pl-4 border-l-2 border-dashed border-[#4A00E0] space-y-2.5">
-                {empresaActiva.intereses.map((tema, i) => (
+                {interesesGrafo.map((tema, i) => (
                   <div
-                    key={i}
+                    key={`${tema}-${i}`}
                     className="flex items-center gap-2 text-[11px] text-purple-200/85"
                   >
                     <GitBranch className="w-3.5 h-3.5 text-[#00D4FF] shrink-0" />
-                    <span className="truncate">[:INTERESADO_EN] → {tema}</span>
+                    <span className="truncate">
+                      [:INTERESADA_EN] → {tema}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -421,28 +528,38 @@ export default function RecomendacionesPage() {
                 </h2>
                 <p className="text-xs text-purple-200/65 mt-0.5">
                   Sugerencias priorizadas para{" "}
-                  <strong className="text-white">{empresaActiva.empresa}</strong>
+                  <strong className="text-white">
+                    {perfil?.id_empresa || empresaActiva.id_empresa}
+                  </strong>{" "}
+                  ({perfil?.sector || empresaActiva.sector} ·{" "}
+                  {perfil?.ciudad || empresaActiva.ciudad})
                 </p>
               </div>
-              <span className="text-xs font-bold text-[#00D4FF]">
-                {experienciasFiltradas.length} sugerencias
-              </span>
+              <div className="flex items-center gap-2">
+                {loadingRecs && (
+                  <Loader2 className="w-4 h-4 text-[#00D4FF] animate-spin" />
+                )}
+                <span className="text-xs font-bold text-[#00D4FF]">
+                  {sugerencias.length} sugerencias
+                </span>
+              </div>
             </div>
 
-            {experienciasFiltradas.length === 0 ? (
+            {sugerencias.length === 0 ? (
               <div className="p-6 rounded-xl bg-[#1A0D3B]/50 border border-[#2B1959] text-center text-xs text-purple-200/70">
                 Ajusta el umbral de afinidad o el filtro de línea para ver más
                 experiencias.
               </div>
             ) : (
               <div className="space-y-3.5">
-                {experienciasFiltradas.map((exp) => {
-                  const key = `exp-${empresaActiva.id_empresa}-${exp.id}`;
+                {sugerencias.map((exp, idx) => {
+                  const key = `exp-${empresaActiva.id_empresa}-${idx}-${exp.titulo}`;
                   const marcada = !!invitedIds[key];
+                  const guardando = savingKey === key;
 
                   return (
                     <div
-                      key={exp.id}
+                      key={key}
                       className="p-5 rounded-xl bg-[#1A0D3B]/80 border border-[#341E6B] hover:border-[#FF5500]/70 transition-all space-y-3"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -467,20 +584,33 @@ export default function RecomendacionesPage() {
                         {exp.titulo}
                       </h3>
                       <p className="text-xs text-purple-200/75 leading-relaxed">
-                        {exp.motivo}
+                        {exp.razon}
                       </p>
 
                       <div className="pt-2 flex items-center justify-end">
                         <button
                           type="button"
-                          onClick={() => toggleAccion(key)}
+                          disabled={guardando}
+                          onClick={() =>
+                            handleAsignarSeguimiento(
+                              key,
+                              exp.titulo,
+                              exp.linea,
+                              exp.afinidad
+                            )
+                          }
                           className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                             marcada
                               ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-                              : "bg-[#FF5500] hover:bg-[#e04b00] text-white"
+                              : "bg-[#FF5500] hover:bg-[#e04b00] text-white disabled:opacity-60"
                           }`}
                         >
-                          {marcada ? (
+                          {guardando ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>Guardando en Neo4j...</span>
+                            </>
+                          ) : marcada ? (
                             <>
                               <CheckCircle2 className="w-3.5 h-3.5" />
                               <span>Agregada a plan de gestión</span>
@@ -509,20 +639,20 @@ export default function RecomendacionesPage() {
                   <span>Conexiones Sugeridas entre Afiliados</span>
                 </h2>
                 <p className="text-xs text-purple-200/65 mt-0.5">
-                  Organizaciones con intereses o desafíos complementarios para
-                  mesas de trabajo y espacios de pares
+                  Organizaciones con ciudad o sector coincidente para mesas de
+                  trabajo y espacios de pares
                 </p>
               </div>
             </div>
 
-            {paresFiltrados.length === 0 ? (
+            {paresSimilares.length === 0 ? (
               <div className="p-6 rounded-xl bg-[#1A0D3B]/50 border border-[#2B1959] text-center text-xs text-purple-200/70">
                 No hay conexiones de pares por encima del {minAfinidad}% de
                 afinidad con los filtros actuales.
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {paresFiltrados.map((par) => {
+                {paresSimilares.map((par) => {
                   const key = `par-${empresaActiva.id_empresa}-${par.id_empresa}`;
                   const conectada = !!invitedIds[key];
 
@@ -542,27 +672,25 @@ export default function RecomendacionesPage() {
                         </div>
 
                         <h3 className="text-base font-bold text-white">
-                          {par.empresa}
+                          {par.id_empresa} · {par.sector}
                         </h3>
                         <p className="text-xs text-purple-200/75 leading-relaxed">
-                          {par.motivoConexion}
+                          {par.motivo}
                         </p>
 
                         <div className="flex flex-wrap gap-1.5 pt-1">
-                          {par.temasComunes.map((tema) => (
-                            <span
-                              key={tema}
-                              className="text-[10px] font-semibold px-2.5 py-1 rounded-full bg-[#3B00B9]/50 border border-[#5B21B6]/60 text-purple-100"
-                            >
-                              {tema}
-                            </span>
-                          ))}
+                          <span className="text-[10px] font-semibold px-2.5 py-1 rounded-full bg-[#3B00B9]/50 border border-[#5B21B6]/60 text-purple-100">
+                            {par.tipo_membresia}
+                          </span>
+                          <span className="text-[10px] font-semibold px-2.5 py-1 rounded-full bg-white/10 text-purple-100">
+                            {par.ciudad}
+                          </span>
                         </div>
                       </div>
 
                       <button
                         type="button"
-                        onClick={() => toggleAccion(key)}
+                        onClick={() => handleMarcarPar(key, par.id_empresa)}
                         className={`w-full py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                           conectada
                             ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"

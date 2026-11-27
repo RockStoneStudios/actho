@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   BarChart,
   Bar,
@@ -19,133 +19,45 @@ import {
   Award,
   AlertTriangle,
   Download,
+  FileSpreadsheet,
   Filter,
-  Calendar,
   Sparkles,
-  CheckCircle2,
   Clock,
   ArrowUpRight,
+  Star,
+  Briefcase,
 } from "lucide-react";
 import Link from "next/link";
+import {
+  getAsistenciaPorLinea,
+  getCarteraRiesgo,
+  getExperienciasEventos,
+  getExportCsvUrl,
+  getExportExcelUrl,
+  getKpis,
+  getNpsPorNivel,
+  getSegmentos,
+} from "@/lib/api";
+import type {
+  AspectosPostEvento,
+  AsistenciaPorLineaItem,
+  CargoAsistenciaItem,
+  CarteraDetalleItem,
+  EjecutivaCarteraItem,
+  ExperienciaEventoItem,
+  KpisResponse,
+  NpsPorNivelItem,
+  SatisfaccionModalidadItem,
+  SegmentoItem,
+} from "@/lib/types";
 
-// --- DATOS DE EJEMPLO (Listos para reemplazar por fetch a FastAPI) ---
-const afiliadosMock = [
-  {
-    nit: "900.123.456-1",
-    empresa: "Grupo Argos S.A.",
-    ciudad: "Medellín",
-    nivel: "Corporativo",
-    ejecutiva: "Laura Gómez",
-    diasVencimiento: 18,
-    nps: 5,
-    participaciones: 1,
-    riesgo: "Alto",
-    contacto: "Camila Restrepo",
-    correo: "crestrepo@grupoargos.com",
-  },
-  {
-    nit: "890.900.148-2",
-    empresa: "Bancolombia",
-    ciudad: "Medellín",
-    nivel: "Élite",
-    ejecutiva: "Laura Gómez",
-    diasVencimiento: 145,
-    nps: 9,
-    participaciones: 8,
-    riesgo: "Bajo",
-    contacto: "Andrés Mejía",
-    correo: "amejia@bancolombia.com.co",
-  },
-  {
-    nit: "860.002.523-4",
-    empresa: "Alpina Productos Alimenticios",
-    ciudad: "Bogotá",
-    nivel: "Élite",
-    ejecutiva: "Carolina Ruiz",
-    diasVencimiento: 42,
-    nps: 7,
-    participaciones: 3,
-    riesgo: "Medio",
-    contacto: "Diana Vargas",
-    correo: "dvargas@alpina.com",
-  },
-  {
-    nit: "890.300.279-1",
-    empresa: "Colombina S.A.",
-    ciudad: "Cali",
-    nivel: "Corporativo",
-    ejecutiva: "Sofía Castro",
-    diasVencimiento: 25,
-    nps: 6,
-    participaciones: 0,
-    riesgo: "Alto",
-    contacto: "Jorge Herrera",
-    correo: "jherrera@colombina.com",
-  },
-  {
-    nit: "800.197.268-4",
-    empresa: "Sura Asset Management",
-    ciudad: "Medellín",
-    nivel: "Élite",
-    ejecutiva: "Laura Gómez",
-    diasVencimiento: 210,
-    nps: 10,
-    participaciones: 11,
-    riesgo: "Bajo",
-    contacto: "Natalia Duque",
-    correo: "nduque@suram.com.co",
-  },
-  {
-    nit: "860.007.538-2",
-    empresa: "Bavaria & CIA",
-    ciudad: "Bogotá",
-    nivel: "Corporativo",
-    ejecutiva: "Carolina Ruiz",
-    diasVencimiento: 75,
-    nps: 8,
-    participaciones: 4,
-    riesgo: "Medio",
-    contacto: "Carlos Méndez",
-    correo: "cmendez@bavaria.co",
-  },
-];
-
-// DESPUÉS - BIEN, como pide ACTHO
-const dataNPS = [
-  { nivel: "Conectar", nps: 82, renovacion: 68 },
-  { nivel: "Crecer", nps: 90, renovacion: 81 },
-  { nivel: "Liderar", nps: 94, renovacion: 88 },
-];
-
-const lineasExperienciaData = [
-  { name: "Congreso Nacional TH", asistentes: 320, color: "#FF5500" },
-  { name: "Laboratorios Liderazgo", asistentes: 210, color: "#4A00E0" },
-  { name: "Analítica & People", asistentes: 185, color: "#00D4FF" },
-  { name: "Bienestar y Cultura", asistentes: 140, color: "#10B981" },
-];
-
-const eventosRecientes = [
-  {
-    nombre: "Cumbre de Talento & IA 2027",
-    linea: "Analítica & People",
-    afiliados: 142,
-    noAfiliados: 38,
-    nps: 84,
-  },
-  {
-    nombre: "Foro Compensación y Salarios",
-    linea: "Congreso Nacional TH",
-    afiliados: 195,
-    noAfiliados: 24,
-    nps: 76,
-  },
-  {
-    nombre: "Taller Salud Mental Organizacional",
-    linea: "Bienestar y Cultura",
-    afiliados: 88,
-    noAfiliados: 31,
-    nps: 89,
-  },
+const PIE_COLORS = [
+  "#FF5500",
+  "#4A00E0",
+  "#00D4FF",
+  "#10B981",
+  "#F59E0B",
+  "#EC4899",
 ];
 
 type TabType = "ejecutiva" | "cartera" | "eventos" | "segmentos";
@@ -155,83 +67,135 @@ export default function DashboardPage() {
   const [ciudadFilter, setCiudadFilter] = useState("Todas");
   const [nivelFilter, setNivelFilter] = useState("Todos");
   const [riesgoFilter, setRiesgoFilter] = useState("Todos");
+  const [ejecutivaFilter, setEjecutivaFilter] = useState("Todas");
 
-  // Filtrado dinámico de afiliados
-  const afiliadosFiltrados = useMemo(() => {
-    return afiliadosMock.filter((item) => {
-      const matchCiudad =
-        ciudadFilter === "Todas" || item.ciudad === ciudadFilter;
-      const matchNivel = nivelFilter === "Todos" || item.nivel === nivelFilter;
-      const matchRiesgo =
-        riesgoFilter === "Todos" || item.riesgo === riesgoFilter;
-      return matchCiudad && matchNivel && matchRiesgo;
-    });
-  }, [ciudadFilter, nivelFilter, riesgoFilter]);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Exportación real a CSV para Comunicaciones
-  const handleExportCSV = () => {
-    const headers = [
-      "NIT",
-      "Empresa",
-      "Ciudad",
-      "Nivel",
-      "Ejecutiva",
-      "Dias_Vencimiento",
-      "NPS",
-      "Riesgo",
-      "Contacto",
-      "Correo",
-    ];
-    const rows = afiliadosFiltrados.map((a) => [
-      a.nit,
-      `"${a.empresa}"`,
-      a.ciudad,
-      a.nivel,
-      `"${a.ejecutiva}"`,
-      a.diasVencimiento,
-      a.nps,
-      a.riesgo,
-      `"${a.contacto}"`,
-      a.correo,
-    ]);
+  const [kpisData, setKpisData] = useState<KpisResponse>({
+    afiliados_activos: 0,
+    total: 0,
+    tasa_renovacion: 0,
+    meta_renovacion: 90.0,
+    nps_global: 0,
+    respuestas_nps: 0,
+    satisfaccion_post_evento: 0,
+    satisfaccion_promedio: 0,
+    respuestas_satisfaccion: 0,
+    cartera_riesgo_alto: 0,
+    vencen_30_dias: 0,
+    tasa_uso_servicios: 0,
+    empresas_no_afiliadas: 0,
+  });
 
-    const csvContent =
-      "data:text/csv;charset=utf-8," +
-      [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
+  const [nivelData, setNivelData] = useState<NpsPorNivelItem[]>([]);
+  const [lineaData, setLineaData] = useState<AsistenciaPorLineaItem[]>([]);
+  const [carteraEjecutivas, setCarteraEjecutivas] = useState<EjecutivaCarteraItem[]>([]);
+  const [carteraDetalle, setCarteraDetalle] = useState<CarteraDetalleItem[]>([]);
+  const [eventosData, setEventosData] = useState<ExperienciaEventoItem[]>([]);
+  const [cargosData, setCargosData] = useState<CargoAsistenciaItem[]>([]);
+  const [satisfaccionModalidad, setSatisfaccionModalidad] = useState<SatisfaccionModalidadItem[]>([]);
+  const [aspectosPostEvento, setAspectosPostEvento] = useState<AspectosPostEvento | null>(null);
+  const [segmentosData, setSegmentosData] = useState<SegmentoItem[]>([]);
 
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute(
-      "download",
-      `segmento_actho_${ciudadFilter.toLowerCase()}_${riesgoFilter.toLowerCase()}.csv`
+  const filtros = useMemo(
+    () => ({
+      ciudad: ciudadFilter,
+      nivel: nivelFilter,
+      riesgo: riesgoFilter,
+      ejecutiva: ejecutivaFilter,
+    }),
+    [ciudadFilter, nivelFilter, riesgoFilter, ejecutivaFilter]
+  );
+
+  useEffect(() => {
+    let cancelado = false;
+
+    async function cargarTodo() {
+      setLoading(true);
+      setErrorMsg(null);
+      try {
+        const [kpisRes, nivelRes, lineaRes, carteraRes, expRes, segRes] =
+          await Promise.all([
+            getKpis(filtros),
+            getNpsPorNivel(filtros),
+            getAsistenciaPorLinea(filtros),
+            getCarteraRiesgo(filtros),
+            getExperienciasEventos(filtros),
+            getSegmentos(filtros),
+          ]);
+
+        if (cancelado) return;
+        setKpisData(kpisRes);
+        setNivelData(nivelRes);
+        setLineaData(lineaRes);
+        setCarteraEjecutivas(carteraRes.por_ejecutiva ?? []);
+        setCarteraDetalle(carteraRes.detalle ?? []);
+        setEventosData(expRes.data ?? []);
+        setCargosData(expRes.por_cargo ?? []);
+        setSatisfaccionModalidad(expRes.satisfaccion_modalidad ?? []);
+        setAspectosPostEvento(expRes.aspectos_post_evento ?? null);
+        setSegmentosData(segRes);
+      } catch (err) {
+        if (cancelado) return;
+        setErrorMsg(
+          err instanceof Error ? err.message : "Error cargando datos del dashboard"
+        );
+      } finally {
+        if (!cancelado) setLoading(false);
+      }
+    }
+
+    cargarTodo();
+    return () => {
+      cancelado = true;
+    };
+  }, [filtros]);
+
+  const lineasChartData = useMemo(
+    () =>
+      lineaData.map((item, idx) => ({
+        name: item.linea,
+        asistentes: item.asistentes,
+        empresas: item.empresas_unicas,
+        color: PIE_COLORS[idx % PIE_COLORS.length],
+      })),
+    [lineaData]
+  );
+
+  const handleExportCSV = (segmento = "todos") => {
+    window.open(
+      getExportCsvUrl(filtros, segmento),
+      "_blank",
+      "noopener,noreferrer"
     );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
   };
 
-  const getRiskBadge = (riesgo: string) => {
-    if (riesgo === "Alto") {
+  const handleExportExcel = () => {
+    window.open(getExportExcelUrl(filtros), "_blank", "noopener,noreferrer");
+  };
+
+  const getRiskBadge = (semaforo: string, tramo: string) => {
+    if (semaforo.startsWith("Crítico") || tramo === "Vencido" || tramo === "0-30 días") {
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30">
           <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-          Alto
+          {semaforo || `Alto (${tramo})`}
         </span>
       );
     }
-    if (riesgo === "Medio") {
+    if (semaforo.startsWith("Medio") || tramo === "31-60 días") {
       return (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
           <span className="w-2 h-2 rounded-full bg-amber-400" />
-          Medio
+          {semaforo || `Medio (${tramo})`}
         </span>
       );
     }
     return (
       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
         <span className="w-2 h-2 rounded-full bg-emerald-400" />
-        Bajo
+        {tramo}
       </span>
     );
   };
@@ -242,7 +206,7 @@ export default function DashboardPage() {
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 p-6 rounded-2xl bg-[#120929] border border-[#2B1959]">
         <div>
           <span className="text-xs font-bold uppercase tracking-wider text-[#00D4FF]">
-            Analítica y Retención · 2027
+            Analítica y Retención · ACTHO ({kpisData.total} empresas únicas)
           </span>
           <h1 className="text-2xl md:text-3xl font-extrabold text-white mt-1">
             Dashboard Integral de Afiliados
@@ -262,9 +226,10 @@ export default function DashboardPage() {
             className="px-3 py-2 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-xs font-medium text-white focus:outline-none focus:border-[#FF5500]"
           >
             <option value="Todas">Ciudad: Todas</option>
-            <option value="Medellín">Medellín</option>
             <option value="Bogotá">Bogotá</option>
+            <option value="Medellín">Medellín</option>
             <option value="Cali">Cali</option>
+            <option value="Barranquilla">Barranquilla</option>
           </select>
 
           <select
@@ -273,8 +238,26 @@ export default function DashboardPage() {
             className="px-3 py-2 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-xs font-medium text-white focus:outline-none focus:border-[#FF5500]"
           >
             <option value="Todos">Nivel: Todos</option>
-            <option value="Élite">Élite</option>
-            <option value="Corporativo">Corporativo</option>
+            <option value="Empresa">Empresa</option>
+            <option value="Consultoras">Consultoras</option>
+            <option value="Persona Natural">Persona Natural</option>
+            <option value="Universidades">Universidades</option>
+            <option value="Estándar">Estándar</option>
+            <option value="Premium">Premium</option>
+          </select>
+
+          <select
+            value={ejecutivaFilter}
+            onChange={(e) => setEjecutivaFilter(e.target.value)}
+            className="px-3 py-2 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-xs font-medium text-white focus:outline-none focus:border-[#FF5500]"
+          >
+            <option value="Todas">KAM: Todas</option>
+            <option value="KAM A">KAM A</option>
+            <option value="KAM B">KAM B</option>
+            <option value="KAM C">KAM C</option>
+            <option value="KAM D">KAM D</option>
+            <option value="KAM E">KAM E</option>
+            <option value="KAM F">KAM F</option>
           </select>
 
           <select
@@ -283,14 +266,22 @@ export default function DashboardPage() {
             className="px-3 py-2 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-xs font-medium text-white focus:outline-none focus:border-[#FF5500]"
           >
             <option value="Todos">Riesgo: Todos</option>
-            <option value="Alto">Riesgo Alto</option>
-            <option value="Medio">Riesgo Medio</option>
-            <option value="Bajo">Riesgo Bajo</option>
+            <option value="Alto">Riesgo Alto (Vencido / 0-30d)</option>
+            <option value="30d">0-30 días</option>
+            <option value="60d">31-60 días</option>
+            <option value="90d">61-90 días</option>
+            <option value="Vencido">Vencido</option>
           </select>
         </div>
       </div>
 
-      {/* KPIs Principales (Siempre visibles) */}
+      {errorMsg && (
+        <div className="p-4 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-200 text-xs font-medium">
+          Error conectando con FastAPI: {errorMsg}
+        </div>
+      )}
+
+      {/* KPIs Principales */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="p-5 rounded-2xl bg-[#120929] border border-[#2B1959] relative overflow-hidden">
           <div className="flex items-center justify-between">
@@ -301,9 +292,12 @@ export default function DashboardPage() {
               <Users className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-3xl font-extrabold text-white mt-3">512</p>
+          <p className="text-3xl font-extrabold text-white mt-3">
+            {loading ? "..." : kpisData.afiliados_activos}
+          </p>
           <p className="text-xs text-emerald-400 mt-1 flex items-center gap-1">
-            <ArrowUpRight className="w-3.5 h-3.5" /> +6.4% vs periodo anterior
+            <ArrowUpRight className="w-3.5 h-3.5" /> Uso de servicios:{" "}
+            {kpisData.tasa_uso_servicios}%
           </p>
         </div>
 
@@ -316,8 +310,12 @@ export default function DashboardPage() {
               <TrendingUp className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-3xl font-extrabold text-white mt-3">87.5%</p>
-          <p className="text-xs text-purple-300/60 mt-1">Meta anual: 90.0%</p>
+          <p className="text-3xl font-extrabold text-white mt-3">
+            {loading ? "..." : `${kpisData.tasa_renovacion}%`}
+          </p>
+          <p className="text-xs text-purple-300/60 mt-1">
+            Meta anual: {kpisData.meta_renovacion}% · {kpisData.empresas_no_afiliadas} leads
+          </p>
         </div>
 
         <div className="p-5 rounded-2xl bg-[#120929] border border-[#2B1959]">
@@ -329,40 +327,47 @@ export default function DashboardPage() {
               <Award className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-3xl font-extrabold text-white mt-3">+72</p>
+          <p className="text-3xl font-extrabold text-white mt-3">
+            {loading
+              ? "..."
+              : `${kpisData.nps_global > 0 ? "+" : ""}${kpisData.nps_global}`}
+          </p>
           <p className="text-xs text-[#00D4FF] mt-1">
-            78% Promotores · 6% Detractores
+            {kpisData.respuestas_nps} encuestas NPS · Sat:{" "}
+            {kpisData.satisfaccion_promedio}/5.0 ({kpisData.respuestas_satisfaccion})
           </p>
         </div>
 
         <div className="p-5 rounded-2xl bg-gradient-to-br from-[#2B0924] to-[#120929] border border-rose-500/40">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-rose-200">
-              Cartera en Riesgo Alto
+              Cartera en Riesgo
             </span>
             <div className="p-2 rounded-lg bg-rose-500/20 text-rose-400">
               <AlertTriangle className="w-4 h-4" />
             </div>
           </div>
-          <p className="text-3xl font-extrabold text-white mt-3">34</p>
+          <p className="text-3xl font-extrabold text-white mt-3">
+            {loading ? "..." : kpisData.cartera_riesgo_alto}
+          </p>
           <p className="text-xs text-rose-300/80 mt-1">
-            Vencen en &lt;30d o baja asistencia
+            Vencidos o 0-30d: {kpisData.vencen_30_dias}
           </p>
         </div>
       </div>
 
-      {/* Navegación por Pestañas (4 Perfiles de ACTHO) */}
+      {/* Navegación por Pestañas */}
       <div className="flex flex-wrap gap-2 p-1.5 rounded-2xl bg-[#120929] border border-[#2B1959]">
         {[
           { id: "ejecutiva", label: "1. Dirección Ejecutiva" },
           { id: "cartera", label: "2. Cartera y Riesgo (30/60/90d)" },
           { id: "eventos", label: "3. Experiencias y Eventos" },
-          { id: "segmentos", label: "4. Segmentos y Exportación CSV" },
+          { id: "segmentos", label: "4. Segmentos y Exportación CSV / Excel" },
         ].map((tab) => (
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id as TabType)}
-            className={`px-4 py-2.5 rounded-xl text-xs md:text-sm font-bold transition-all ${
+            className={`px-4 py-2.5 rounded-xl text-xs md:text-sm font-bold transition-all cursor-pointer ${
               activeTab === tab.id
                 ? "bg-[#FF5500] text-white shadow-lg shadow-[#FF5500]/25"
                 : "text-purple-200/70 hover:text-white hover:bg-[#1E1042]"
@@ -373,30 +378,30 @@ export default function DashboardPage() {
         ))}
       </div>
 
-      {/* CONTENIDO DE PESTAÑA 1: DIRECCIÓN EJECUTIVA */}
+      {/* PESTAÑA 1: DIRECCIÓN EJECUTIVA */}
       {activeTab === "ejecutiva" && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 p-6 rounded-2xl bg-[#120929] border border-[#2B1959]">
             <h3 className="text-base font-bold text-white">
-              NPS y Tasa de Renovación (%) por Nivel de Membresía
+              Renovación y Participación (%) por Tipo de Membresía
             </h3>
             <p className="text-xs text-purple-200/60 mb-6">
-              Comparativa de satisfacción y permanencia por categoría
+              Cruce real entre maestro de afiliados y asistencias 2026
             </p>
-            <div className="flex gap-4 text- text-white/70 mb-3">
-  <span className="flex items-center gap-2">
-    <span className="w-3 h-3 rounded-sm bg-[#5B2BE0]"></span> NPS
-  </span>
-  <span className="flex items-center gap-2">
-    <span className="w-3 h-3 rounded-sm bg-[#FF5500]"></span> Tasa de Renovación (%)
-  </span>
-</div>
+            <div className="flex flex-wrap gap-4 text-xs text-white/70 mb-3">
+              <span className="flex items-center gap-2">
+                <span className="w-3 h-3 rounded-sm bg-[#4A00E0]" /> % Participación
+              </span>
+              <span className="flex items-center gap-2">
+                <span className="w-3 h-3 rounded-sm bg-[#FF5500]" /> % Renovación
+              </span>
+            </div>
             <div className="h-72 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={dataNPS}>
+                <BarChart data={nivelData.slice(0, 8)}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#2B1959" />
-                  <XAxis dataKey="nivel" stroke="#A78BFA" fontSize={12} />
-                  <YAxis stroke="#A78BFA" fontSize={12} />
+                  <XAxis dataKey="tipo_membresia" stroke="#A78BFA" fontSize={11} />
+                  <YAxis stroke="#A78BFA" fontSize={12} domain={[0, 100]} />
                   <Tooltip
                     contentStyle={{
                       backgroundColor: "#1A0D3B",
@@ -406,14 +411,14 @@ export default function DashboardPage() {
                     }}
                   />
                   <Bar
-                    dataKey="renovacion"
-                    name="% Renovación"
+                    dataKey="tasa_participacion"
+                    name="% Participación"
                     fill="#4A00E0"
                     radius={[6, 6, 0, 0]}
                   />
                   <Bar
-                    dataKey="nps"
-                    name="Puntaje NPS"
+                    dataKey="tasa_renovacion"
+                    name="% Renovación"
                     fill="#FF5500"
                     radius={[6, 6, 0, 0]}
                   />
@@ -428,13 +433,13 @@ export default function DashboardPage() {
                 Asistencia por Línea 2027
               </h3>
               <p className="text-xs text-purple-200/60 mb-4">
-                Distribución de participación acumulada
+                Distribución acumulada homologada ({lineasChartData.reduce((acc, i) => acc + i.asistentes, 0)} asistencias)
               </p>
               <div className="h-52 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie
-                      data={lineasExperienciaData}
+                      data={lineasChartData}
                       dataKey="asistentes"
                       nameKey="name"
                       cx="50%"
@@ -443,7 +448,7 @@ export default function DashboardPage() {
                       outerRadius={78}
                       paddingAngle={4}
                     >
-                      {lineasExperienciaData.map((entry, idx) => (
+                      {lineasChartData.map((entry, idx) => (
                         <Cell key={idx} fill={entry.color} />
                       ))}
                     </Pie>
@@ -461,7 +466,7 @@ export default function DashboardPage() {
             </div>
 
             <div className="space-y-2 mt-2">
-              {lineasExperienciaData.map((item) => (
+              {lineasChartData.map((item) => (
                 <div
                   key={item.name}
                   className="flex items-center justify-between text-xs"
@@ -474,7 +479,7 @@ export default function DashboardPage() {
                     {item.name}
                   </span>
                   <span className="font-bold text-white">
-                    {item.asistentes}
+                    {item.asistentes} ({item.empresas} emp.)
                   </span>
                 </div>
               ))}
@@ -483,177 +488,340 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* CONTENIDO DE PESTAÑA 2: CARTERA Y RIESGO */}
+      {/* PESTAÑA 2: CARTERA Y RIESGO */}
       {activeTab === "cartera" && (
-        <div className="p-6 rounded-2xl bg-[#120929] border border-[#2B1959] space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-6">
+          {/* Resumen por Ejecutiva (KAM) */}
+          {carteraEjecutivas.length > 0 && (
+            <div className="p-6 rounded-2xl bg-[#120929] border border-[#2B1959] space-y-4">
+              <div className="flex items-center gap-2">
+                <Briefcase className="w-4 h-4 text-[#FF5500]" />
+                <h3 className="text-base font-bold text-white">
+                  Gestión por Ejecutiva de Cuenta (KAM)
+                </h3>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {carteraEjecutivas.map((kam) => (
+                  <div
+                    key={kam.ejecutiva_cuenta}
+                    className="p-4 rounded-xl bg-[#1A0D3B] border border-[#341E6B] space-y-2"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-extrabold text-white">
+                        {kam.ejecutiva_cuenta}
+                      </span>
+                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300">
+                        {kam.vencen_30d} ≤30d
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-xs text-purple-200/70">
+                      <span>Activos: {kam.activos}/{kam.total_cartera}</span>
+                      <span>Sin uso: {kam.sin_asistencia}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Tabla Semáforo Preventivo */}
+          <div className="p-6 rounded-2xl bg-[#120929] border border-[#2B1959] space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-white">
+                  Semáforo Preventivo de Renovación
+                </h3>
+                <p className="text-xs text-purple-200/60">
+                  Priorización por días al vencimiento y asistencia real a experiencias
+                </p>
+              </div>
+              <Link
+                href="/recomendaciones"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#3B00B9] hover:bg-[#4A00E0] text-xs font-bold text-white transition-colors"
+              >
+                <Sparkles className="w-4 h-4 text-[#FF5500]" />
+                <span>Ver Acciones</span>
+              </Link>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#2B1959] text-[11px] uppercase tracking-wider text-purple-300/70">
+                    <th className="py-3 px-4">ID Registro / Empresa</th>
+                    <th className="py-3 px-4">Ejecutiva</th>
+                    <th className="py-3 px-4">Vencimiento</th>
+                    <th className="py-3 px-4">Asistencias</th>
+                    <th className="py-3 px-4">Estado</th>
+                    <th className="py-3 px-4">Semáforo</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#2B1959]/60 text-sm">
+                  {carteraDetalle.map((af) => (
+                    <tr
+                      key={af.id_registro}
+                      className="hover:bg-[#1A0D3B]/60 transition-colors"
+                    >
+                      <td className="py-3.5 px-4">
+                        <p className="font-bold text-white">{af.id_empresa}</p>
+                        <p className="text-xs text-purple-300/60">
+                          {af.id_registro} · {af.tipo_membresia ?? "Sin definir"}
+                        </p>
+                      </td>
+                      <td className="py-3.5 px-4 text-purple-100">
+                        {af.ejecutiva_cuenta}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white">
+                          <Clock className="w-3.5 h-3.5 text-[#00D4FF]" />
+                          {af.dias_para_vencimiento !== null
+                            ? `${af.dias_para_vencimiento} días`
+                            : "Sin fecha"}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 text-purple-100">
+                        {af.total_asistencias} ({af.personas_distintas} pers.)
+                      </td>
+                      <td className="py-3.5 px-4 font-bold text-[#00D4FF]">
+                        {af.estado_membresia ?? "Sin definir"}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        {getRiskBadge(af.semaforo_riesgo, af.tramo_vencimiento)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PESTAÑA 3: EXPERIENCIAS Y EVENTOS */}
+      {activeTab === "eventos" && (
+        <div className="space-y-6">
+          {/* Tarjetas de Satisfacción por Modalidad y Aspectos */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="p-6 rounded-2xl bg-[#120929] border border-[#2B1959] space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-bold text-white">
+                    Evaluación por Modalidad (Escala 1 a 5)
+                  </h3>
+                  <p className="text-xs text-purple-200/60">
+                    725 respuestas de encuestas presenciales y virtuales 2026
+                  </p>
+                </div>
+                <Star className="w-5 h-5 text-[#FF5500]" />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {satisfaccionModalidad.map((m) => (
+                  <div
+                    key={m.modalidad}
+                    className="p-4 rounded-xl bg-[#1A0D3B] border border-[#341E6B] space-y-2"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-bold text-white">
+                        {m.modalidad}
+                      </span>
+                      <span className="text-sm font-extrabold text-emerald-400">
+                        {m.promedio_general ?? "-"} / 5.0
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-purple-300/70">
+                      {m.total_respuestas} respuestas evaluadas
+                    </p>
+                    <div className="pt-2 border-t border-[#2B1959] space-y-1 text-xs text-purple-100">
+                      <div className="flex justify-between">
+                        <span>Conferencistas:</span>
+                        <span className="font-bold">{m.conferencistas ?? "-"}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Relevancia temas:</span>
+                        <span className="font-bold">{m.relevancia_temas ?? "-"}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Logística / Plataforma:</span>
+                        <span className="font-bold">{m.logistica_plataforma ?? "-"}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Convocatoria:</span>
+                        <span className="font-bold">{m.convocatoria ?? "-"}</span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="p-6 rounded-2xl bg-[#120929] border border-[#2B1959] space-y-4">
+              <div>
+                <h3 className="text-base font-bold text-white">
+                  Desglose Post-Evento y Perfil de Asistentes
+                </h3>
+                <p className="text-xs text-purple-200/60">
+                  Calificación por atributo y distribución por nivel de cargo
+                </p>
+              </div>
+
+              {aspectosPostEvento && (
+                <div className="grid grid-cols-3 gap-2.5">
+                  {[
+                    { label: "Expositor", val: aspectosPostEvento.expositor },
+                    { label: "Contenido", val: aspectosPostEvento.contenido },
+                    { label: "Recepción", val: aspectosPostEvento.recepcion },
+                    { label: "Espacio", val: aspectosPostEvento.espacio },
+                    { label: "Tiempo", val: aspectosPostEvento.tiempo },
+                    { label: "General", val: aspectosPostEvento.general },
+                  ].map((asp) => (
+                    <div
+                      key={asp.label}
+                      className="p-3 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-center"
+                    >
+                      <p className="text-[11px] text-purple-300/70">{asp.label}</p>
+                      <p className="text-base font-extrabold text-white mt-0.5">
+                        {asp.val ?? "-"}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="space-y-1.5 pt-2">
+                <p className="text-xs font-semibold text-purple-200/80">
+                  Top Niveles de Cargo Asistentes
+                </p>
+                {cargosData.slice(0, 4).map((c) => (
+                  <div
+                    key={c.nivel_cargo}
+                    className="flex items-center justify-between text-xs text-purple-100"
+                  >
+                    <span className="truncate pr-2">{c.nivel_cargo}</span>
+                    <span className="font-bold text-[#00D4FF]">{c.total}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Catálogo real de eventos y leads */}
+          <div className="p-6 rounded-2xl bg-[#120929] border border-[#2B1959] space-y-5">
             <div>
               <h3 className="text-base font-bold text-white">
-                Semáforo Preventivo de Renovación
+                Desempeño de Experiencias y Prospección ({eventosData.length} eventos)
               </h3>
               <p className="text-xs text-purple-200/60">
-                Priorización por días al vencimiento, asistencia y último NPS
+                Relación real entre afiliados activos e invitados externos (leads para afiliación)
               </p>
             </div>
-            <Link
-              href="/recomendaciones"
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#3B00B9] hover:bg-[#4A00E0] text-xs font-bold text-white transition-colors"
-            >
-              <Sparkles className="w-4 h-4 text-[#FF5500]" />
-              <span>Ver Acciones en Neo4j</span>
-            </Link>
-          </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-[#2B1959] text-[11px] uppercase tracking-wider text-purple-300/70">
-                  <th className="py-3 px-4">Empresa</th>
-                  <th className="py-3 px-4">Ejecutiva</th>
-                  <th className="py-3 px-4">Vencimiento</th>
-                  <th className="py-3 px-4">Eventos</th>
-                  <th className="py-3 px-4">NPS</th>
-                  <th className="py-3 px-4">Riesgo</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#2B1959]/60 text-sm">
-                {afiliadosFiltrados.map((af) => (
-                  <tr
-                    key={af.nit}
-                    className="hover:bg-[#1A0D3B]/60 transition-colors"
-                  >
-                    <td className="py-3.5 px-4">
-                      <p className="font-bold text-white">{af.empresa}</p>
-                      <p className="text-xs text-purple-300/60">
-                        {af.ciudad} · {af.nivel}
-                      </p>
-                    </td>
-                    <td className="py-3.5 px-4 text-purple-100">
-                      {af.ejecutiva}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white">
-                        <Clock className="w-3.5 h-3.5 text-[#00D4FF]" />
-                        {af.diasVencimiento} días
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {eventosData.slice(0, 12).map((ev, idx) => (
+                <div
+                  key={`${ev.nombre_evento}-${idx}`}
+                  className="p-5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] flex flex-col justify-between space-y-4"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#FF5500]/20 text-[#FF5500]">
+                        {ev.linea}
                       </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-purple-100">
-                      {af.participaciones} asist.
-                    </td>
-                    <td className="py-3.5 px-4 font-bold text-[#00D4FF]">
-                      {af.nps}/10
-                    </td>
-                    <td className="py-3.5 px-4">{getRiskBadge(af.riesgo)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                      <span className="text-[11px] font-semibold text-purple-300/80">
+                        {ev.modalidad}
+                      </span>
+                    </div>
+                    <h4 className="font-bold text-white text-sm line-clamp-2">
+                      {ev.nombre_evento}
+                    </h4>
+                    <p className="text-[11px] text-purple-300/60">
+                      {ev.fecha_evento ?? "2026"} · {ev.empresas_unicas} empresas
+                    </p>
+                  </div>
+
+                  <div className="pt-3 border-t border-[#2B1959] flex items-center justify-between text-xs">
+                    <div>
+                      <p className="text-purple-300/60">Afiliados</p>
+                      <p className="text-base font-extrabold text-white">
+                        {ev.asistentes_afiliados}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-purple-300/60">No Afiliados (Leads)</p>
+                      <p className="text-base font-extrabold text-[#00D4FF]">
+                        {ev.asistentes_no_afiliados}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}
 
-      {/* CONTENIDO DE PESTAÑA 3: EXPERIENCIAS Y EVENTOS */}
-      {activeTab === "eventos" && (
-        <div className="p-6 rounded-2xl bg-[#120929] border border-[#2B1959] space-y-5">
-          <div>
-            <h3 className="text-base font-bold text-white">
-              Desempeño de Experiencias y Prospección
-            </h3>
-            <p className="text-xs text-purple-200/60">
-              Relación entre afiliados activos e invitados externos (leads para
-              afiliación)
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {eventosRecientes.map((ev) => (
-              <div
-                key={ev.nombre}
-                className="p-5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] space-y-4"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#FF5500]/20 text-[#FF5500]">
-                    {ev.linea}
-                  </span>
-                  <span className="text-xs font-extrabold text-emerald-400">
-                    NPS +{ev.nps}
-                  </span>
-                </div>
-
-                <h4 className="font-bold text-white text-base">{ev.nombre}</h4>
-
-                <div className="pt-3 border-t border-[#2B1959] flex items-center justify-between text-xs">
-                  <div>
-                    <p className="text-purple-300/60">Afiliados</p>
-                    <p className="text-base font-extrabold text-white">
-                      {ev.afiliados}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-purple-300/60">No Afiliados (Leads)</p>
-                    <p className="text-base font-extrabold text-[#00D4FF]">
-                      {ev.noAfiliados}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* CONTENIDO DE PESTAÑA 4: SEGMENTOS Y EXPORTACIÓN CSV */}
+      {/* PESTAÑA 4: SEGMENTOS Y EXPORTACIÓN CSV / EXCEL */}
       {activeTab === "segmentos" && (
         <div className="p-6 rounded-2xl bg-[#120929] border border-[#2B1959] space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h3 className="text-base font-bold text-white">
-                Audiencia Filtrada para Comunicaciones ({afiliadosFiltrados.length}{" "}
-                organizaciones)
+                Segmentos Accionables de Comunicaciones y Mercadeo ({segmentosData.length})
               </h3>
               <p className="text-xs text-purple-200/60">
-                Usa los filtros superiores para armar campañas y descarga la
-                lista limpia en CSV
+                Descarga la audiencia filtrada en CSV o el libro consolidado en Excel (.xlsx)
               </p>
             </div>
 
-            <button
-              onClick={handleExportCSV}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#FF5500] hover:bg-[#e04b00] text-white font-bold text-xs shadow-lg shadow-[#FF5500]/25 transition-all cursor-pointer"
-            >
-              <Download className="w-4 h-4" />
-              <span>Exportar Segmento CSV</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                onClick={handleExportExcel}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-lg shadow-emerald-600/25 transition-all cursor-pointer"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                <span>Descargar Excel (.xlsx)</span>
+              </button>
+
+              <button
+                onClick={() => handleExportCSV("todos")}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#FF5500] hover:bg-[#e04b00] text-white font-bold text-xs shadow-lg shadow-[#FF5500]/25 transition-all cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+                <span>Exportar Base Completa CSV</span>
+              </button>
+            </div>
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-[#2B1959] text-[11px] uppercase tracking-wider text-purple-300/70">
-                  <th className="py-3 px-4">NIT</th>
-                  <th className="py-3 px-4">Organización</th>
-                  <th className="py-3 px-4">Contacto Principal</th>
-                  <th className="py-3 px-4">Correo Validado</th>
-                  <th className="py-3 px-4">Estado</th>
+                  <th className="py-3 px-4">Segmento</th>
+                  <th className="py-3 px-4">Acción Recomendada</th>
+                  <th className="py-3 px-4">Total Registros</th>
+                  <th className="py-3 px-4 text-right">Descarga</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#2B1959]/60 text-sm">
-                {afiliadosFiltrados.map((af) => (
-                  <tr key={af.nit} className="hover:bg-[#1A0D3B]/60">
-                    <td className="py-3 px-4 font-mono text-xs text-purple-300">
-                      {af.nit}
+                {segmentosData.map((seg) => (
+                  <tr key={seg.codigo} className="hover:bg-[#1A0D3B]/60">
+                    <td className="py-3.5 px-4 font-semibold text-white">
+                      {seg.nombre}
                     </td>
-                    <td className="py-3 px-4 font-semibold text-white">
-                      {af.empresa}
+                    <td className="py-3.5 px-4 text-xs text-purple-200/80">
+                      {seg.accion}
                     </td>
-                    <td className="py-3 px-4 text-purple-100">{af.contacto}</td>
-                    <td className="py-3 px-4 text-[#00D4FF] text-xs">
-                      {af.correo}
+                    <td className="py-3.5 px-4 font-bold text-[#00D4FF]">
+                      {seg.total}
                     </td>
-                    <td className="py-3 px-4">
-                      <span className="inline-flex items-center gap-1 text-xs text-emerald-400">
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Listo envío
-                      </span>
+                    <td className="py-3.5 px-4 text-right">
+                      <button
+                        onClick={() => handleExportCSV(seg.codigo)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#3B00B9] hover:bg-[#4A00E0] text-xs font-bold text-white transition-colors cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>CSV</span>
+                      </button>
                     </td>
                   </tr>
                 ))}

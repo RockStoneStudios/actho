@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -13,8 +13,12 @@ import {
   ShieldCheck,
   Send,
 } from "lucide-react";
+import {
+  crearAfiliado,
+  registrarAsistencia,
+  registrarEncuesta,
+} from "@/lib/api";
 
-// --- CATÁLOGOS OFICIALES EXTRAÍDOS DE LOS ARCHIVOS ACTHO ---
 const CIUDADES_NORMALIZADAS = [
   "Bogotá",
   "Medellín",
@@ -25,6 +29,27 @@ const CIUDADES_NORMALIZADAS = [
   "Bucaramanga",
   "Cartagena",
   "Otra",
+] as const;
+
+const TIPOS_MEMBRESIA = [
+  "Empresa",
+  "Consultoras",
+  "Corporativa Estándar",
+  "Persona Natural",
+  "Personal Estándar",
+  "Personal Premium",
+  "Consultor/Vendor Estándar",
+  "Universidades",
+] as const;
+
+const CATEGORIAS_MEMBRESIA = [
+  "Empresas",
+  "Estándar",
+  "Premium",
+  "Persona Natural",
+  "Consultoras",
+  "Estándar Colaborador",
+  "Personal",
 ] as const;
 
 const NIVELES_CARGO = [
@@ -63,20 +88,23 @@ const TEMAS_INTERES = [
   "Analítica de personas y datos en TH",
 ];
 
-// --- ESQUEMAS DE VALIDACIÓN ZOD ---
+// Esquema alineado con AfiliadoCreate en FastAPI
 const afiliadoSchema = z.object({
-  id_empresa: z
-    .string()
-    .min(4, "Ingresa el NIT o código de empresa (ej. 900123456)"),
-  razon_social: z.string().min(3, "La razón social es obligatoria"),
-  ciudad: z.enum(CIUDADES_NORMALIZADAS),
-  nivel_membresia: z.enum(["Conectar", "Crecer", "Liderar"]),
-  kam_asignado: z.enum(["KAM A - Laura Gómez", "KAM B - Carolina Ruiz", "KAM C - Sofía Castro"]),
-  fecha_renovacion: z.string().min(1, "Selecciona la fecha de vencimiento"),
-  contacto_principal: z.string().min(3, "Nombre del contacto obligatorio"),
-  correo_corporativo: z.string().email("Ingresa un correo corporativo válido"),
+  id_registro: z.string().min(2, "Ingresa el ID de registro (ej. REG-2001)"),
+  id_empresa: z.string().min(3, "Ingresa el NIT o ID de empresa"),
+  ejecutiva_cuenta: z.string().min(2, "Ingresa la ejecutiva de cuenta"),
+  tipo_membresia: z.enum(TIPOS_MEMBRESIA),
+  categoria_membresia: z.enum(CATEGORIAS_MEMBRESIA),
+  sector_economico: z.string().min(2, "El sector económico es obligatorio"),
+  ciudad: z.string().min(2, "La ciudad es obligatoria"),
+  departamento: z.string().optional(),
+  tamano_empresa: z.string().optional(),
+  fecha_afiliacion: z.string().optional(),
+  fecha_expiracion: z.string().optional(),
+  estado_membresia: z.enum(["Activo", "Cancelado"]),
+  es_afiliado_activo: z.enum(["Sí", "No"]),
   autorizacion_datos: z.boolean().refine((v) => v === true, {
-    message: "Debes confirmar la autorización de tratamiento de datos (Habeas Data)",
+    message: "Debes confirmar la autorización de tratamiento de datos",
   }),
 });
 
@@ -99,8 +127,14 @@ const asistenciaSchema = z.object({
 const encuestaSchema = z.object({
   nombre_evento: z.string().min(4, "Indica el evento evaluado"),
   correo_participante: z.string().email("Correo válido requerido"),
+  id_empresa: z.string().optional(),
+  ciudad: z.string().optional(),
   es_afiliado: z.enum(["Sí, soy afiliado", "No soy afiliado"]),
-  interes_afiliarse: z.enum(["Sí, me interesa", "Tal vez más adelante", "No aplica (ya soy afiliado)"]),
+  interes_afiliarse: z.enum([
+    "Sí, me interesa",
+    "Tal vez más adelante",
+    "No aplica (ya soy afiliado)",
+  ]),
   modalidad_participacion: z.enum(["Presencial", "Virtual"]),
   nps_score: z.number().min(0).max(10),
   calificacion_expositor: z.number().min(1).max(5),
@@ -114,27 +148,53 @@ type AsistenciaForm = z.infer<typeof asistenciaSchema>;
 type EncuestaForm = z.infer<typeof encuestaSchema>;
 
 export default function RegistroPage() {
-  const [formTab, setFormTab] = useState<"afiliado" | "asistencia" | "encuesta">("afiliado");
+  const [formTab, setFormTab] = useState<"afiliado" | "asistencia" | "encuesta">(
+    "afiliado"
+  );
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [guardandoAfiliado, setGuardandoAfiliado] = useState(false);
+  const [guardandoAsistencia, setGuardandoAsistencia] = useState(false);
+  const [guardandoEncuesta, setGuardandoEncuesta] = useState(false);
 
-  // Hooks de formularios
   const formAfiliado = useForm<AfiliadoForm>({
     resolver: zodResolver(afiliadoSchema),
     defaultValues: {
-      ciudad: "Bogotá",
-      nivel_membresia: "Conectar",
-      kam_asignado: "KAM A - Laura Gómez",
+      id_registro: "",
+      id_empresa: "",
+      ejecutiva_cuenta: "Sin asignar (cuenta ACTHO)",
+      tipo_membresia: "Empresa",
+      categoria_membresia: "Empresas",
+      sector_economico: "",
+      ciudad: "Medellín",
+      departamento: "Antioquia",
+      tamano_empresa: "Mediana",
+      fecha_afiliacion: "",
+      fecha_expiracion: "",
+      estado_membresia: "Activo",
+      es_afiliado_activo: "Sí",
       autorizacion_datos: true,
     },
   });
 
+  useEffect(() => {
+    formAfiliado.setValue(
+      "fecha_afiliacion",
+      new Date().toISOString().slice(0, 10)
+    );
+  }, [formAfiliado]);
+
   const formAsistencia = useForm<AsistenciaForm>({
     resolver: zodResolver(asistenciaSchema),
     defaultValues: {
+      nombre_evento: "",
       linea_oferta_2027: "Anticipar",
       experiencia_detalle: "Actho Legislativo",
       modalidad: "Presencial",
       es_afiliado: "Sí, es afiliado",
+      id_empresa: "",
+      nombre_asistente: "",
+      correo_asistente: "",
       nivel_cargo: "Dirección / Gerencia",
       costo: "Sin costo",
       autorizacion_datos: true,
@@ -144,6 +204,10 @@ export default function RegistroPage() {
   const formEncuesta = useForm<EncuestaForm>({
     resolver: zodResolver(encuestaSchema),
     defaultValues: {
+      nombre_evento: "",
+      correo_participante: "",
+      id_empresa: "",
+      ciudad: "Bogotá",
       es_afiliado: "Sí, soy afiliado",
       interes_afiliarse: "No aplica (ya soy afiliado)",
       modalidad_participacion: "Presencial",
@@ -151,44 +215,153 @@ export default function RegistroPage() {
       calificacion_expositor: 5,
       calificacion_contenido: 5,
       tema_proximo: TEMAS_INTERES[0],
+      comentario_mejora: "",
     },
   });
 
   const npsActual = formEncuesta.watch("nps_score");
 
-  const handleSuccess = (mensaje: string, resetFn: () => void) => {
+  const notifySuccess = (mensaje: string) => {
+    setErrorMsg(null);
     setSuccessMsg(mensaje);
-    resetFn();
-    setTimeout(() => setSuccessMsg(null), 5000);
+    setTimeout(() => setSuccessMsg(null), 6000);
+  };
+
+  const notifyError = (mensaje: string) => {
+    setSuccessMsg(null);
+    setErrorMsg(mensaje);
+  };
+
+  const onSubmitAfiliado = async (data: AfiliadoForm) => {
+    setGuardandoAfiliado(true);
+    setErrorMsg(null);
+    try {
+      const res = await crearAfiliado({
+        id_registro: data.id_registro.trim(),
+        id_empresa: data.id_empresa.trim(),
+        ejecutiva_cuenta: data.ejecutiva_cuenta.trim(),
+        tipo_membresia: data.tipo_membresia,
+        categoria_membresia: data.categoria_membresia,
+        sector_economico: data.sector_economico.trim(),
+        ciudad: data.ciudad.trim(),
+        departamento: data.departamento?.trim() || null,
+        tamano_empresa: data.tamano_empresa?.trim() || null,
+        fecha_afiliacion: data.fecha_afiliacion || null,
+        fecha_expiracion: data.fecha_expiracion || null,
+        estado_membresia: data.estado_membresia,
+        es_afiliado_activo: data.es_afiliado_activo,
+      });
+
+      notifySuccess(
+        `Afiliado "${res.afiliado.id_registro}" (${res.afiliado.id_empresa}) guardado en PostgreSQL · Tramo: ${res.afiliado.tramo_vencimiento}.`
+      );
+      formAfiliado.reset();
+    } catch (err) {
+      notifyError(
+        err instanceof Error ? err.message : "No se pudo guardar el afiliado"
+      );
+    } finally {
+      setGuardandoAfiliado(false);
+    }
+  };
+
+  const onSubmitAsistencia = async (data: AsistenciaForm) => {
+    setGuardandoAsistencia(true);
+    setErrorMsg(null);
+    try {
+      const res = await registrarAsistencia({
+        nombre_evento: data.nombre_evento.trim(),
+        linea_oferta_2027: data.linea_oferta_2027,
+        experiencia_detalle: data.experiencia_detalle,
+        modalidad: data.modalidad,
+        es_afiliado: data.es_afiliado,
+        id_empresa: data.id_empresa.trim(),
+        nombre_asistente: data.nombre_asistente.trim(),
+        correo_asistente: data.correo_asistente.trim(),
+        nivel_cargo: data.nivel_cargo,
+        costo: data.costo,
+        autorizacion_datos: data.autorizacion_datos,
+      });
+
+      notifySuccess(
+        `Asistencia #${res.asistencia.id} guardada en PostgreSQL (${
+          res.asistencia.es_afiliado_db ? "Afiliado verificado" : "Lead externo"
+        }) · Línea: ${res.asistencia.linea_oferta_2027}.`
+      );
+      formAsistencia.reset();
+    } catch (err) {
+      notifyError(
+        err instanceof Error ? err.message : "No se pudo registrar la asistencia"
+      );
+    } finally {
+      setGuardandoAsistencia(false);
+    }
+  };
+
+  const onSubmitEncuesta = async (data: EncuestaForm) => {
+    setGuardandoEncuesta(true);
+    setErrorMsg(null);
+    try {
+      const res = await registrarEncuesta({
+        nombre_evento: data.nombre_evento.trim(),
+        correo_participante: data.correo_participante.trim(),
+        id_empresa: data.id_empresa?.trim() || null,
+        ciudad: data.ciudad?.trim() || null,
+        es_afiliado: data.es_afiliado,
+        interes_afiliarse: data.interes_afiliarse,
+        modalidad_participacion: data.modalidad_participacion,
+        nps_score: data.nps_score,
+        calificacion_expositor: data.calificacion_expositor,
+        calificacion_contenido: data.calificacion_contenido,
+        tema_proximo: data.tema_proximo,
+        comentario_mejora: data.comentario_mejora?.trim() || null,
+      });
+
+      notifySuccess(
+        `Encuesta ${res.encuesta.id_respuesta} guardada en PostgreSQL · NPS: ${res.encuesta.puntaje_nps}/10 (${res.encuesta.categoria_nps}).`
+      );
+      formEncuesta.reset();
+    } catch (err) {
+      notifyError(
+        err instanceof Error ? err.message : "No se pudo guardar la encuesta"
+      );
+    } finally {
+      setGuardandoEncuesta(false);
+    }
   };
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-12">
-      {/* Header */}
       <div className="p-6 rounded-2xl bg-[#120929] border border-[#2B1959] flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <span className="text-xs font-bold uppercase tracking-wider text-[#FF5500]">
-            Fuente Única de Verdad · Validación Zod
+            Fuente Única de Verdad · Validación Zod + FastAPI
           </span>
           <h1 className="text-2xl md:text-3xl font-extrabold text-white mt-1">
             Captura Limpia de Información
           </h1>
           <p className="text-xs md:text-sm text-purple-200/70 mt-1">
-            Evita ciudades duplicadas, NITs vacíos y registros sin llave única antes de guardar en PostgreSQL.
+            Evita campos vacíos, formatos inconsistentes y registros duplicados antes de insertar en PostgreSQL.
           </p>
         </div>
 
         <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs font-semibold text-emerald-300 shrink-0">
           <ShieldCheck className="w-4 h-4 text-emerald-400" />
-          <span>Catálogos 2027 Homologados</span>
+          <span>Conectado a PostgreSQL</span>
         </div>
       </div>
 
-      {/* Alerta de guardado exitoso */}
       {successMsg && (
         <div className="p-4 rounded-xl bg-emerald-500/15 border border-emerald-500/40 flex items-center gap-3 text-sm font-semibold text-emerald-300">
           <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
           <span>{successMsg}</span>
+        </div>
+      )}
+
+      {errorMsg && (
+        <div className="p-4 rounded-xl bg-rose-500/15 border border-rose-500/40 flex items-center gap-3 text-sm font-semibold text-rose-300">
+          <AlertCircle className="w-5 h-5 text-rose-400 shrink-0" />
+          <span>{errorMsg}</span>
         </div>
       )}
 
@@ -206,7 +379,7 @@ export default function RegistroPage() {
           <Building2 className="w-5 h-5 text-[#FF5500] shrink-0" />
           <div>
             <p className="text-sm font-bold">1. Empresa / Afiliado</p>
-            <p className="text-[11px] opacity-75">BD Maestra y KAM</p>
+            <p className="text-[11px] opacity-75">Guarda en afiliados_bi</p>
           </div>
         </button>
 
@@ -222,7 +395,7 @@ export default function RegistroPage() {
           <CalendarCheck className="w-5 h-5 text-[#00D4FF] shrink-0" />
           <div>
             <p className="text-sm font-bold">2. Asistencia a Evento</p>
-            <p className="text-[11px] opacity-75">Oferta 2027 y Cargo</p>
+            <p className="text-[11px] opacity-75">Guarda en asistencias_bi</p>
           </div>
         </button>
 
@@ -238,31 +411,41 @@ export default function RegistroPage() {
           <MessageSquareHeart className="w-5 h-5 text-emerald-400 shrink-0" />
           <div>
             <p className="text-sm font-bold">3. Encuesta Post-Evento</p>
-            <p className="text-[11px] opacity-75">NPS y Temas Futuros</p>
+            <p className="text-[11px] opacity-75">Guarda en encuestas_nps_bi</p>
           </div>
         </button>
       </div>
 
-      {/* FORMULARIO 1: AFILIADO / EMPRESA */}
+      {/* FORMULARIO 1: AFILIADO / EMPRESA (POST /api/afiliados) */}
       {formTab === "afiliado" && (
         <form
-          onSubmit={formAfiliado.handleSubmit((data) => {
-            console.log("Payload Afiliado -> FastAPI:", data);
-            handleSuccess(
-              `Organización "${data.razon_social}" validada y lista para guardar en PostgreSQL.`,
-              () => formAfiliado.reset()
-            );
-          })}
+          onSubmit={formAfiliado.handleSubmit(onSubmitAfiliado)}
           className="p-6 md:p-8 rounded-2xl bg-[#120929] border border-[#2B1959] space-y-6"
         >
           <h2 className="text-lg font-bold text-white border-b border-[#2B1959] pb-3">
-            Registro / Actualización de Organización Afiliada
+            Registro de Organización Afiliada (`afiliados_bi`)
           </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div>
               <label className="block text-xs font-semibold text-purple-200 mb-1.5">
-                NIT / ID Empresa (Llave Única) *
+                ID Registro (Llave Única) *
+              </label>
+              <input
+                {...formAfiliado.register("id_registro")}
+                placeholder="Ej: REG-2001"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
+              />
+              {formAfiliado.formState.errors.id_registro && (
+                <p className="text-xs text-rose-400 mt-1">
+                  {formAfiliado.formState.errors.id_registro.message}
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-purple-200 mb-1.5">
+                ID Empresa / NIT *
               </label>
               <input
                 {...formAfiliado.register("id_empresa")}
@@ -270,8 +453,7 @@ export default function RegistroPage() {
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
               />
               {formAfiliado.formState.errors.id_empresa && (
-                <p className="text-xs text-rose-400 mt-1 flex items-center gap-1">
-                  <AlertCircle className="w-3.5 h-3.5" />
+                <p className="text-xs text-rose-400 mt-1">
                   {formAfiliado.formState.errors.id_empresa.message}
                 </p>
               )}
@@ -279,23 +461,71 @@ export default function RegistroPage() {
 
             <div>
               <label className="block text-xs font-semibold text-purple-200 mb-1.5">
-                Razón Social *
+                Ejecutiva de Cuenta *
               </label>
               <input
-                {...formAfiliado.register("razon_social")}
-                placeholder="Nombre oficial de la empresa"
+                {...formAfiliado.register("ejecutiva_cuenta")}
+                placeholder="Ej: Laura Gómez"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
               />
-              {formAfiliado.formState.errors.razon_social && (
+              {formAfiliado.formState.errors.ejecutiva_cuenta && (
                 <p className="text-xs text-rose-400 mt-1">
-                  {formAfiliado.formState.errors.razon_social.message}
+                  {formAfiliado.formState.errors.ejecutiva_cuenta.message}
                 </p>
               )}
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-purple-200 mb-1.5">
-                Ciudad Principal (Normalizada) *
+                Sector Económico *
+              </label>
+              <input
+                {...formAfiliado.register("sector_economico")}
+                placeholder="Ej: Servicios / Tecnología / Manufactura"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
+              />
+              {formAfiliado.formState.errors.sector_economico && (
+                <p className="text-xs text-rose-400 mt-1">
+                  {formAfiliado.formState.errors.sector_economico.message}
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-purple-200 mb-1.5">
+                Tipo de Membresía *
+              </label>
+              <select
+                {...formAfiliado.register("tipo_membresia")}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
+              >
+                {TIPOS_MEMBRESIA.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-purple-200 mb-1.5">
+                Categoría de Membresía *
+              </label>
+              <select
+                {...formAfiliado.register("categoria_membresia")}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
+              >
+                {CATEGORIAS_MEMBRESIA.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-purple-200 mb-1.5">
+                Ciudad *
               </label>
               <select
                 {...formAfiliado.register("ciudad")}
@@ -309,77 +539,53 @@ export default function RegistroPage() {
               </select>
             </div>
 
-                      <div>
-                          <label className="block text-xs font-semibold text-purple-200 mb-1.5">
-                              Nivel de Membresía *
-                          </label>
-             
-                          <select
-                              {...formAfiliado.register("nivel_membresia")}
-                              className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
-                          >
-                              <option value="Conectar">Conectar</option>
-                              <option value="Crecer">Crecer</option>
-                              <option value="Liderar">Liderar</option>
-                          </select>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-purple-200 mb-1.5">
+                  Estado Membresía
+                </label>
+                <select
+                  {...formAfiliado.register("estado_membresia")}
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
+                >
+                  <option value="Activo">Activo</option>
+                  <option value="Cancelado">Cancelado</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-purple-200 mb-1.5">
+                  Afiliado Activo
+                </label>
+                <select
+                  {...formAfiliado.register("es_afiliado_activo")}
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
+                >
+                  <option value="Sí">Sí</option>
+                  <option value="No">No</option>
+                </select>
+              </div>
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-purple-200 mb-1.5">
-                Ejecutiva de Cuenta (KAM) *
-              </label>
-              <select
-                {...formAfiliado.register("kam_asignado")}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
-              >
-                <option value="KAM A - Laura Gómez">KAM A - Laura Gómez</option>
-                <option value="KAM B - Carolina Ruiz">KAM B - Carolina Ruiz</option>
-                <option value="KAM C - Sofía Castro">KAM C - Sofía Castro</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-purple-200 mb-1.5">
-                Fecha Próxima Renovación *
+                Fecha Afiliación
               </label>
               <input
                 type="date"
-                {...formAfiliado.register("fecha_renovacion")}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
-              />
-              {formAfiliado.formState.errors.fecha_renovacion && (
-                <p className="text-xs text-rose-400 mt-1">
-                  {formAfiliado.formState.errors.fecha_renovacion.message}
-                </p>
-              )}
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-purple-200 mb-1.5">
-                Contacto Principal TH *
-              </label>
-              <input
-                {...formAfiliado.register("contacto_principal")}
-                placeholder="Nombre y apellido"
+                {...formAfiliado.register("fecha_afiliacion")}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
               />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-purple-200 mb-1.5">
-                Correo Corporativo *
+                Fecha Expiración (calcula tramo automático)
               </label>
               <input
-                type="email"
-                {...formAfiliado.register("correo_corporativo")}
-                placeholder="talento@empresa.com.co"
+                type="date"
+                {...formAfiliado.register("fecha_expiracion")}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
               />
-              {formAfiliado.formState.errors.correo_corporativo && (
-                <p className="text-xs text-rose-400 mt-1">
-                  {formAfiliado.formState.errors.correo_corporativo.message}
-                </p>
-              )}
             </div>
           </div>
 
@@ -396,28 +602,25 @@ export default function RegistroPage() {
 
           <button
             type="submit"
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#FF5500] hover:bg-[#e04b00] text-white font-bold text-sm shadow-lg shadow-[#FF5500]/25 transition-all cursor-pointer"
+            disabled={guardandoAfiliado}
+            className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#FF5500] hover:bg-[#e04b00] disabled:opacity-60 text-white font-bold text-sm shadow-lg shadow-[#FF5500]/25 transition-all cursor-pointer"
           >
             <Send className="w-4 h-4" />
-            <span>Guardar Afiliado Limpio</span>
+            <span>
+              {guardandoAfiliado ? "Guardando en PostgreSQL..." : "Guardar Afiliado Limpio"}
+            </span>
           </button>
         </form>
       )}
 
-      {/* FORMULARIO 2: ASISTENCIA A EVENTOS */}
+      {/* FORMULARIO 2: ASISTENCIA A EVENTOS (POST /api/afiliados/asistencias) */}
       {formTab === "asistencia" && (
         <form
-          onSubmit={formAsistencia.handleSubmit((data) => {
-            console.log("Payload Asistencia -> FastAPI:", data);
-            handleSuccess(
-              `Asistencia de "${data.nombre_asistente}" registrada en línea "${data.linea_oferta_2027}".`,
-              () => formAsistencia.reset()
-            );
-          })}
+          onSubmit={formAsistencia.handleSubmit(onSubmitAsistencia)}
           className="p-6 md:p-8 rounded-2xl bg-[#120929] border border-[#2B1959] space-y-6"
         >
           <h2 className="text-lg font-bold text-white border-b border-[#2B1959] pb-3">
-            Registro de Participación en Experiencia (Homologación 2027)
+            Registro de Participación en Experiencia (`asistencias_bi`)
           </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -430,6 +633,11 @@ export default function RegistroPage() {
                 placeholder="Ej: Actho de Valentía: Cuando la IA no salió como esperábamos"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
               />
+              {formAsistencia.formState.errors.nombre_evento && (
+                <p className="text-xs text-rose-400 mt-1">
+                  {formAsistencia.formState.errors.nombre_evento.message}
+                </p>
+              )}
             </div>
 
             <div>
@@ -486,6 +694,11 @@ export default function RegistroPage() {
                 placeholder="Ej: EMP-0156 o 900123456"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
               />
+              {formAsistencia.formState.errors.id_empresa && (
+                <p className="text-xs text-rose-400 mt-1">
+                  {formAsistencia.formState.errors.id_empresa.message}
+                </p>
+              )}
             </div>
 
             <div>
@@ -497,6 +710,11 @@ export default function RegistroPage() {
                 placeholder="Nombre completo"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
               />
+              {formAsistencia.formState.errors.nombre_asistente && (
+                <p className="text-xs text-rose-400 mt-1">
+                  {formAsistencia.formState.errors.nombre_asistente.message}
+                </p>
+              )}
             </div>
 
             <div>
@@ -509,6 +727,11 @@ export default function RegistroPage() {
                 placeholder="asistente@empresa.com"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
               />
+              {formAsistencia.formState.errors.correo_asistente && (
+                <p className="text-xs text-rose-400 mt-1">
+                  {formAsistencia.formState.errors.correo_asistente.message}
+                </p>
+              )}
             </div>
 
             <div>
@@ -556,30 +779,40 @@ export default function RegistroPage() {
             </div>
           </div>
 
+          <label className="flex items-center gap-3 text-xs text-purple-200 cursor-pointer">
+            <input
+              type="checkbox"
+              {...formAsistencia.register("autorizacion_datos")}
+              className="w-4 h-4 accent-[#FF5500]"
+            />
+            <span>
+              Cuenta con autorización de tratamiento de datos personales (Política ACTHO).
+            </span>
+          </label>
+
           <button
             type="submit"
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#00D4FF] hover:bg-[#00bce3] text-[#0B061A] font-extrabold text-sm shadow-lg transition-all cursor-pointer"
+            disabled={guardandoAsistencia}
+            className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#00D4FF] hover:bg-[#00bce3] disabled:opacity-60 text-[#0B061A] font-extrabold text-sm shadow-lg transition-all cursor-pointer"
           >
             <Send className="w-4 h-4" />
-            <span>Registrar Asistencia</span>
+            <span>
+              {guardandoAsistencia
+                ? "Guardando en PostgreSQL..."
+                : "Registrar Asistencia"}
+            </span>
           </button>
         </form>
       )}
 
-      {/* FORMULARIO 3: ENCUESTA POST-EVENTO Y NPS */}
+      {/* FORMULARIO 3: ENCUESTA POST-EVENTO Y NPS (POST /api/afiliados/encuestas) */}
       {formTab === "encuesta" && (
         <form
-          onSubmit={formEncuesta.handleSubmit((data) => {
-            console.log("Payload Encuesta -> FastAPI:", data);
-            handleSuccess(
-              `Encuesta registrada con NPS ${data.nps_score}/10. Alimentando motor de afinidad Neo4j.`,
-              () => formEncuesta.reset()
-            );
-          })}
+          onSubmit={formEncuesta.handleSubmit(onSubmitEncuesta)}
           className="p-6 md:p-8 rounded-2xl bg-[#120929] border border-[#2B1959] space-y-6"
         >
           <h2 className="text-lg font-bold text-white border-b border-[#2B1959] pb-3">
-            Encuesta Post-Evento y Medición NPS
+            Encuesta Post-Evento y Medición NPS (`encuestas_nps_bi`)
           </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -592,6 +825,11 @@ export default function RegistroPage() {
                 placeholder="Ej: Foro de Gestión Humana"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
               />
+              {formEncuesta.formState.errors.nombre_evento && (
+                <p className="text-xs text-rose-400 mt-1">
+                  {formEncuesta.formState.errors.nombre_evento.message}
+                </p>
+              )}
             </div>
 
             <div>
@@ -604,9 +842,66 @@ export default function RegistroPage() {
                 placeholder="participante@empresa.com"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
               />
+              {formEncuesta.formState.errors.correo_participante && (
+                <p className="text-xs text-rose-400 mt-1">
+                  {formEncuesta.formState.errors.correo_participante.message}
+                </p>
+              )}
             </div>
 
-            {/* Selector visual de NPS 0 a 10 */}
+            <div>
+              <label className="block text-xs font-semibold text-purple-200 mb-1.5">
+                ID Empresa / NIT (Opcional, cruza con afiliados)
+              </label>
+              <input
+                {...formEncuesta.register("id_empresa")}
+                placeholder="Ej: EMP-0156"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-purple-200 mb-1.5">
+                Ciudad
+              </label>
+              <select
+                {...formEncuesta.register("ciudad")}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
+              >
+                {CIUDADES_NORMALIZADAS.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-purple-200 mb-1.5">
+                Modalidad de Participación
+              </label>
+              <select
+                {...formEncuesta.register("modalidad_participacion")}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
+              >
+                <option value="Presencial">Presencial</option>
+                <option value="Virtual">Virtual</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-purple-200 mb-1.5">
+                Estado de Afiliación Reportado
+              </label>
+              <select
+                {...formEncuesta.register("es_afiliado")}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
+              >
+                <option value="Sí, soy afiliado">Sí, soy afiliado</option>
+                <option value="No soy afiliado">No soy afiliado</option>
+              </select>
+            </div>
+
             <div className="md:col-span-2 p-4 rounded-xl bg-[#1A0D3B] border border-[#341E6B]">
               <div className="flex items-center justify-between mb-2">
                 <label className="text-xs font-bold text-white">
@@ -649,12 +944,21 @@ export default function RegistroPage() {
                 Expositor: Dominio y Claridad (1 a 5)
               </label>
               <select
-                {...formEncuesta.register("calificacion_expositor", { valueAsNumber: true })}
+                {...formEncuesta.register("calificacion_expositor", {
+                  valueAsNumber: true,
+                })}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white"
               >
                 {[5, 4, 3, 2, 1].map((n) => (
                   <option key={n} value={n}>
-                    {n} - {n === 5 ? "Excelente" : n === 4 ? "Bueno" : n === 3 ? "Aceptable" : "Por mejorar"}
+                    {n} -{" "}
+                    {n === 5
+                      ? "Excelente"
+                      : n === 4
+                      ? "Bueno"
+                      : n === 3
+                      ? "Aceptable"
+                      : "Por mejorar"}
                   </option>
                 ))}
               </select>
@@ -662,7 +966,32 @@ export default function RegistroPage() {
 
             <div>
               <label className="block text-xs font-semibold text-purple-200 mb-1.5">
-                Tema Prioritario para Próximos Espacios (Alimenta Neo4j)
+                Contenido y Pertinencia (1 a 5)
+              </label>
+              <select
+                {...formEncuesta.register("calificacion_contenido", {
+                  valueAsNumber: true,
+                })}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white"
+              >
+                {[5, 4, 3, 2, 1].map((n) => (
+                  <option key={n} value={n}>
+                    {n} -{" "}
+                    {n === 5
+                      ? "Excelente"
+                      : n === 4
+                      ? "Bueno"
+                      : n === 3
+                      ? "Aceptable"
+                      : "Por mejorar"}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="block text-xs font-semibold text-purple-200 mb-1.5">
+                Tema Prioritario para Próximos Espacios
               </label>
               <select
                 {...formEncuesta.register("tema_proximo")}
@@ -691,10 +1020,15 @@ export default function RegistroPage() {
 
           <button
             type="submit"
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#FF5500] hover:bg-[#e04b00] text-white font-bold text-sm shadow-lg shadow-[#FF5500]/25 transition-all cursor-pointer"
+            disabled={guardandoEncuesta}
+            className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#FF5500] hover:bg-[#e04b00] disabled:opacity-60 text-white font-bold text-sm shadow-lg shadow-[#FF5500]/25 transition-all cursor-pointer"
           >
             <Send className="w-4 h-4" />
-            <span>Enviar Encuesta y Actualizar Perfil</span>
+            <span>
+              {guardandoEncuesta
+                ? "Guardando en PostgreSQL..."
+                : "Enviar Encuesta y Actualizar Perfil"}
+            </span>
           </button>
         </form>
       )}
