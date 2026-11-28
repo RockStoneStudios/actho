@@ -91,7 +91,13 @@ const TEMAS_INTERES = [
 
 // Esquema alineado con AfiliadoCreate en FastAPI
 const afiliadoSchema = z.object({
-  id_registro: z.string().min(2, "Ingresa el ID de registro (ej. REG-2001)"),
+  id_registro: z
+    .string()
+    .trim()
+    .regex(
+      /^R-\d{4,}$/,
+      "Formato inválido. Debe iniciar con R- y mínimo 4 números (ej: R-2001)"
+    ),
   id_empresa: z.string().min(3, "Ingresa el NIT o ID de empresa"),
   ejecutiva_cuenta: z.string().min(2, "Ingresa la ejecutiva de cuenta"),
   tipo_membresia: z.enum(TIPOS_MEMBRESIA),
