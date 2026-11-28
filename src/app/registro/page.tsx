@@ -12,6 +12,7 @@ import {
   AlertCircle,
   ShieldCheck,
   Send,
+  X,
 } from "lucide-react";
 import {
   crearAfiliado,
@@ -224,12 +225,14 @@ export default function RegistroPage() {
   const notifySuccess = (mensaje: string) => {
     setErrorMsg(null);
     setSuccessMsg(mensaje);
-    setTimeout(() => setSuccessMsg(null), 6000);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    setTimeout(() => setSuccessMsg(null), 7000);
   };
 
   const notifyError = (mensaje: string) => {
     setSuccessMsg(null);
     setErrorMsg(mensaje);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const onSubmitAfiliado = async (data: AfiliadoForm) => {
@@ -252,10 +255,21 @@ export default function RegistroPage() {
         es_afiliado_activo: data.es_afiliado_activo,
       });
 
+      const idReg = res?.afiliado?.id_registro ?? data.id_registro.trim();
+      const idEmp = res?.afiliado?.id_empresa ?? data.id_empresa.trim();
+      const tramo = res?.afiliado?.tramo_vencimiento ?? "Calculado automáticamente";
+
       notifySuccess(
-        `Afiliado "${res.afiliado.id_registro}" (${res.afiliado.id_empresa}) guardado en PostgreSQL · Tramo: ${res.afiliado.tramo_vencimiento}.`
+        `Afiliado "${idReg}" (${idEmp}) guardado correctamente · Tramo: ${tramo}.`
       );
-      formAfiliado.reset();
+      formAfiliado.reset({
+        ...formAfiliado.getValues(),
+        id_registro: "",
+        id_empresa: "",
+        sector_economico: "",
+        fecha_afiliacion: new Date().toISOString().slice(0, 10),
+        fecha_expiracion: "",
+      });
     } catch (err) {
       notifyError(
         err instanceof Error ? err.message : "No se pudo guardar el afiliado"
@@ -283,10 +297,14 @@ export default function RegistroPage() {
         autorizacion_datos: data.autorizacion_datos,
       });
 
+      const idAsist = res?.asistencia?.id ?? "Nuevo";
+      const tipo = res?.asistencia?.es_afiliado_db
+        ? "Afiliado verificado"
+        : "Lead externo";
+      const linea = res?.asistencia?.linea_oferta_2027 ?? data.linea_oferta_2027;
+
       notifySuccess(
-        `Asistencia #${res.asistencia.id} guardada en PostgreSQL (${
-          res.asistencia.es_afiliado_db ? "Afiliado verificado" : "Lead externo"
-        }) · Línea: ${res.asistencia.linea_oferta_2027}.`
+        `Asistencia #${idAsist} registrada (${tipo}) · Línea: ${linea}.`
       );
       formAsistencia.reset();
     } catch (err) {
@@ -317,8 +335,12 @@ export default function RegistroPage() {
         comentario_mejora: data.comentario_mejora?.trim() || null,
       });
 
+      const idResp = res?.encuesta?.id_respuesta ?? "";
+      const nps = res?.encuesta?.puntaje_nps ?? data.nps_score;
+      const cat = res?.encuesta?.categoria_nps ?? "Registrada";
+
       notifySuccess(
-        `Encuesta ${res.encuesta.id_respuesta} guardada en PostgreSQL · NPS: ${res.encuesta.puntaje_nps}/10 (${res.encuesta.categoria_nps}).`
+        `Encuesta ${idResp} guardada · NPS: ${nps}/10 (${cat}).`
       );
       formEncuesta.reset();
     } catch (err) {
@@ -332,22 +354,51 @@ export default function RegistroPage() {
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-12">
+      {/* Toast flotante siempre visible al guardar */}
+      {successMsg && (
+        <div className="fixed bottom-6 right-6 z-50 max-w-md p-4 rounded-2xl bg-[#0D2E22] border-2 border-emerald-400 shadow-2xl shadow-emerald-950/80 flex items-start gap-3 text-sm font-semibold text-emerald-200 animate-in fade-in slide-in-from-bottom-4">
+          <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+          <span className="flex-1">{successMsg}</span>
+          <button
+            type="button"
+            onClick={() => setSuccessMsg(null)}
+            className="text-emerald-300/70 hover:text-white cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {errorMsg && (
+        <div className="fixed bottom-6 right-6 z-50 max-w-md p-4 rounded-2xl bg-[#2E0D18] border-2 border-rose-500 shadow-2xl shadow-rose-950/80 flex items-start gap-3 text-sm font-semibold text-rose-200">
+          <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+          <span className="flex-1">{errorMsg}</span>
+          <button
+            type="button"
+            onClick={() => setErrorMsg(null)}
+            className="text-rose-300/70 hover:text-white cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       <div className="p-6 rounded-2xl bg-[#120929] border border-[#2B1959] flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <span className="text-xs font-bold uppercase tracking-wider text-[#FF5500]">
-            Fuente Única de Verdad · Validación Zod + FastAPI
+            Fuente Única de Verdad · Validación en Tiempo Real
           </span>
           <h1 className="text-2xl md:text-3xl font-extrabold text-white mt-1">
             Captura Limpia de Información
           </h1>
           <p className="text-xs md:text-sm text-purple-200/70 mt-1">
-            Evita campos vacíos, formatos inconsistentes y registros duplicados antes de insertar en PostgreSQL.
+            Evita campos vacíos, formatos inconsistentes y registros duplicados antes de ingresar al sistema.
           </p>
         </div>
 
         <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs font-semibold text-emerald-300 shrink-0">
           <ShieldCheck className="w-4 h-4 text-emerald-400" />
-          <span>Conectado a PostgreSQL</span>
+          <span>Validación Activa</span>
         </div>
       </div>
 
@@ -379,7 +430,7 @@ export default function RegistroPage() {
           <Building2 className="w-5 h-5 text-[#FF5500] shrink-0" />
           <div>
             <p className="text-sm font-bold">1. Empresa / Afiliado</p>
-            <p className="text-[11px] opacity-75">Guarda en afiliados_bi</p>
+            <p className="text-[11px] opacity-75">Maestro de organizaciones</p>
           </div>
         </button>
 
@@ -395,7 +446,7 @@ export default function RegistroPage() {
           <CalendarCheck className="w-5 h-5 text-[#00D4FF] shrink-0" />
           <div>
             <p className="text-sm font-bold">2. Asistencia a Evento</p>
-            <p className="text-[11px] opacity-75">Guarda en asistencias_bi</p>
+            <p className="text-[11px] opacity-75">Participación en experiencias</p>
           </div>
         </button>
 
@@ -411,19 +462,19 @@ export default function RegistroPage() {
           <MessageSquareHeart className="w-5 h-5 text-emerald-400 shrink-0" />
           <div>
             <p className="text-sm font-bold">3. Encuesta Post-Evento</p>
-            <p className="text-[11px] opacity-75">Guarda en encuestas_nps_bi</p>
+            <p className="text-[11px] opacity-75">Medición NPS y satisfacción</p>
           </div>
         </button>
       </div>
 
-      {/* FORMULARIO 1: AFILIADO / EMPRESA (POST /api/afiliados) */}
+      {/* FORMULARIO 1: AFILIADO / EMPRESA */}
       {formTab === "afiliado" && (
         <form
           onSubmit={formAfiliado.handleSubmit(onSubmitAfiliado)}
           className="p-6 md:p-8 rounded-2xl bg-[#120929] border border-[#2B1959] space-y-6"
         >
           <h2 className="text-lg font-bold text-white border-b border-[#2B1959] pb-3">
-            Registro de Organización Afiliada (`afiliados_bi`)
+            Registro de Organización Afiliada
           </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -546,7 +597,7 @@ export default function RegistroPage() {
                 </label>
                 <select
                   {...formAfiliado.register("estado_membresia")}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
                 >
                   <option value="Activo">Activo</option>
                   <option value="Cancelado">Cancelado</option>
@@ -558,7 +609,7 @@ export default function RegistroPage() {
                 </label>
                 <select
                   {...formAfiliado.register("es_afiliado_activo")}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
                 >
                   <option value="Sí">Sí</option>
                   <option value="No">No</option>
@@ -607,20 +658,20 @@ export default function RegistroPage() {
           >
             <Send className="w-4 h-4" />
             <span>
-              {guardandoAfiliado ? "Guardando en PostgreSQL..." : "Guardar Afiliado Limpio"}
+              {guardandoAfiliado ? "Guardando..." : "Guardar Afiliado Limpio"}
             </span>
           </button>
         </form>
       )}
 
-      {/* FORMULARIO 2: ASISTENCIA A EVENTOS (POST /api/afiliados/asistencias) */}
+      {/* FORMULARIO 2: ASISTENCIA A EVENTOS */}
       {formTab === "asistencia" && (
         <form
           onSubmit={formAsistencia.handleSubmit(onSubmitAsistencia)}
           className="p-6 md:p-8 rounded-2xl bg-[#120929] border border-[#2B1959] space-y-6"
         >
           <h2 className="text-lg font-bold text-white border-b border-[#2B1959] pb-3">
-            Registro de Participación en Experiencia (`asistencias_bi`)
+            Registro de Participación en Experiencia
           </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -757,7 +808,7 @@ export default function RegistroPage() {
                 </label>
                 <select
                   {...formAsistencia.register("modalidad")}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
                 >
                   <option value="Presencial">Presencial</option>
                   <option value="Virtual">Virtual</option>
@@ -770,7 +821,7 @@ export default function RegistroPage() {
                 </label>
                 <select
                   {...formAsistencia.register("costo")}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#1A0D3B] border border-[#341E6B] text-sm text-white focus:border-[#FF5500] focus:outline-none"
                 >
                   <option value="Sin costo">Sin costo</option>
                   <option value="Con costo">Con costo</option>
@@ -798,21 +849,21 @@ export default function RegistroPage() {
             <Send className="w-4 h-4" />
             <span>
               {guardandoAsistencia
-                ? "Guardando en PostgreSQL..."
+                ? "Guardando..."
                 : "Registrar Asistencia"}
             </span>
           </button>
         </form>
       )}
 
-      {/* FORMULARIO 3: ENCUESTA POST-EVENTO Y NPS (POST /api/afiliados/encuestas) */}
+      {/* FORMULARIO 3: ENCUESTA POST-EVENTO Y NPS */}
       {formTab === "encuesta" && (
         <form
           onSubmit={formEncuesta.handleSubmit(onSubmitEncuesta)}
           className="p-6 md:p-8 rounded-2xl bg-[#120929] border border-[#2B1959] space-y-6"
         >
           <h2 className="text-lg font-bold text-white border-b border-[#2B1959] pb-3">
-            Encuesta Post-Evento y Medición NPS (`encuestas_nps_bi`)
+            Encuesta Post-Evento y Medición NPS
           </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -1026,7 +1077,7 @@ export default function RegistroPage() {
             <Send className="w-4 h-4" />
             <span>
               {guardandoEncuesta
-                ? "Guardando en PostgreSQL..."
+                ? "Guardando..."
                 : "Enviar Encuesta y Actualizar Perfil"}
             </span>
           </button>
