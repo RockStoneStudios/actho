@@ -98,7 +98,7 @@ const afiliadoSchema = z.object({
       /^R-\d{4,}$/,
       "Formato inválido. Debe iniciar con R- y mínimo 4 números (ej: R-2001)"
     ),
-  id_empresa: z.string().min(3, "Ingresa el NIT o ID de empresa"),
+  id_empresa: z.string().min(5, "Ingresa un NIT válido o código EMP-XXXX (mínimo 5 caracteres)"),
   ejecutiva_cuenta: z.string().min(2, "Ingresa la ejecutiva de cuenta"),
   tipo_membresia: z.enum(TIPOS_MEMBRESIA),
   categoria_membresia: z.enum(CATEGORIAS_MEMBRESIA),
